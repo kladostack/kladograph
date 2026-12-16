@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.DS_Store
+
+# A local AWS icon pack. It is trademarked artwork and stays out of git and the
+# build. The app's icons are Tabler glyphs in public/icons/.
+public/icon-packages/
+coverage/
+# Playwright output
+/test-results/
+/playwright-report/

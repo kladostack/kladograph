@@ -1,0 +1,9 @@
+dependencies:
+- name: dex
+  repository: https://charts.dexidp.io
+  version: 0.26.0
+- name: oauth2-proxy
+  repository: https://oauth2-proxy.github.io/manifests
+  version: 10.7.4
+digest: sha256:bde9be48db2ad102c5940558dd710baa8c27ddcb39b37b78006a3ba22f570d6b
+generated: "2026-11-18T10:51:19.874105986+01:00"

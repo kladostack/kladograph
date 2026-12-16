@@ -1,0 +1,70 @@
+# Local stack: Memgraph, API, collector, and the map on http://localhost:8080.
+#
+#   KLADOGRAPH_UID=$(id -u) KLADOGRAPH_GID=$(id -g) docker compose up -d
+#
+# Runs the latest release by default. KLADOGRAPH_VERSION picks another release for
+# both images. To build from this checkout, use KLADOGRAPH_VERSION=dev and --build,
+# so the local build never takes the release tag.
+#
+# KLADOGRAPH_UID / KLADOGRAPH_GID, not UID / GID: bash refuses to set UID.
+# The collector runs as your user so it can read the mounted ~/.aws (read
+# only; SSO tokens it gets or refreshes stay in the sso-cache volume). Put the
+# account list in deploy/config/accounts.yaml; without one, local mode
+# collects the default profile's account. See doc/install/docker-compose.md.
+name: kladograph
+
+x-backend: &backend
+  image: ${KLADOGRAPH_REGISTRY:-ghcr.io/kladostack}/kladograph-backend:${KLADOGRAPH_VERSION:-latest}
+  build: ./backend
+  environment: &backend-env
+    MEMGRAPH_URI: bolt://memgraph:7687
+    AWS_REGIONS: ${AWS_REGIONS:-eu-central-1}
+
+services:
+  memgraph:
+    image: docker.io/memgraph/memgraph:3.13.2
+    ports:
+      - "127.0.0.1:7687:7687"
+    volumes:
+      - memgraph-data:/var/lib/memgraph
+
+  api:
+    <<: *backend
+    command: ["api"]
+    depends_on: [memgraph]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  collector:
+    <<: *backend
+    command: ["collector"]
+    user: "${KLADOGRAPH_UID:-1000}:${KLADOGRAPH_GID:-1000}"
+    depends_on: [memgraph]
+    environment:
+      <<: *backend-env
+      DEPLOY_MODE: ${DEPLOY_MODE:-local}
+      SCAN_INTERVAL_SECONDS: ${SCAN_INTERVAL_SECONDS:-10800}
+      AWS_PROFILE: ${AWS_PROFILE:-}
+      AWS_ROLE_NAME: ${AWS_ROLE_NAME:-NetworkMapReadOnly}
+      AWS_SSO_LOGIN_WAIT_SECONDS: ${AWS_SSO_LOGIN_WAIT_SECONDS:-600}
+    volumes:
+      # Read only: the collector keeps SSO tokens in its own sso-cache volume.
+      - ${AWS_CONFIG_DIR:-~/.aws}:/home/app/.aws:ro
+      - sso-cache:/data/sso-cache
+      - ./deploy/config:/config:ro
+
+  frontend:
+    image: ${KLADOGRAPH_REGISTRY:-ghcr.io/kladostack}/kladograph-frontend:${KLADOGRAPH_VERSION:-latest}
+    build: ./frontend
+    environment:
+      API_UPSTREAM: http://api:8000
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on: [api]
+
+volumes:
+  memgraph-data:
+  sso-cache:

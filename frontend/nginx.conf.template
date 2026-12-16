@@ -1,0 +1,28 @@
+server {
+    listen 8080;
+    root /usr/share/nginx/html;
+
+    # Same path as the dev server: /api/* goes to the API without the prefix.
+    # Settings writes are /api/settings/*; protect that prefix to decide who
+    # may change settings.
+    location /api/ {
+        proxy_pass ${API_UPSTREAM}/;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        # Server-sent events: no buffering, long reads.
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 1h;
+    }
+
+    location /assets/ {
+        expires 7d;
+        add_header Cache-Control "public, immutable";
+    }
+
+    location / {
+        try_files $uri /index.html;
+        add_header Cache-Control "no-cache";
+    }
+}

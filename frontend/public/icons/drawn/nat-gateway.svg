@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img">
+  <title>NAT Gateway</title>
+  <desc>Three private connections merge into a single outbound connection.</desc>
+  <!-- Three private inputs -->
+  <g fill="#6D28D9">
+    <circle cx="8" cy="14" r="4.5"/>
+    <circle cx="8" cy="32" r="4.5"/>
+    <circle cx="8" cy="50" r="4.5"/>
+  </g>
+
+  <!-- Merge three ways into one -->
+  <g fill="none" stroke="#6D28D9" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 14H18C28 14 28 32 38 32"/>
+    <path d="M8 32H38"/>
+    <path d="M8 50H18C28 50 28 32 38 32"/>
+    <path d="M38 32H60M53 25l7 7-7 7"/>
+  </g>
+</svg>

@@ -1,0 +1,78 @@
+# Security
+
+## AWS access is read only
+
+- The collector makes describe, list, and get calls only. The read-only
+  role's policy has no write permission. It is
+  [`deploy/iam/read-only-role-permissions.json`](../../deploy/iam/read-only-role-permissions.json).
+- The only other AWS calls are for the IAM Identity Center sign-in started
+  from the map in local mode. They register a client, start a device
+  authorization, and create a token. They change nothing in your accounts.
+- Server mode stores no credentials. The collector role assumes the read-only
+  role, and those sessions refresh themselves.
+
+## Your AWS folder is never changed
+
+In local mode `~/.aws` is mounted read only. The collector reads your
+profiles and your SSO tokens. The tokens it gets itself, from sign-ins in the
+map and from refreshes, stay in its own cache, set by `AWS_SSO_CACHE_DIR`. In
+Helm and Docker Compose that cache is a volume. Delete the volume to remove
+them.
+
+## What is stored, and what is never stored
+
+The map is a network map. It stores what a resource is, its state, and what
+it connects to. It never stores how a rule, a policy, or an authentication
+works.
+
+- **Never stored or shown.** The database, the API, the map, the logs, and
+  sample files never hold passwords, keys, tokens, VPN pre-shared keys and
+  device configurations, WAF rule contents, CloudFront origin headers,
+  API Gateway policies, authorizers, stage variables, or endpoint policies.
+- **Sign-in from the map.** The window shows the SSO session's name, the
+  sign-in link, and its code, never a token.
+- **Files of the review.** They hold account ids, names, and addresses.
+  Treat them as internal data. [Review what is collected](review-collected-data.md)
+  shows how to read them before anything reaches the map.
+
+## Signed images and chart
+
+Every published image and chart is signed by the workflow that built it. Check
+them as described in [Verify the images](../install/README.md#verify-the-images).
+
+## Who can change settings
+
+The map has no login of its own. On a shared cluster, put a login in front of
+it, as described in [Authentication](../install/authentication.md). Everyone
+who logs in can view the map and change its settings.
+
+The map's settings include filters, IP pools, and reservations. They are
+changed through `/api/settings/`, and everything else is read only. To let
+only some users change settings, restrict that path at your ingress or proxy.
+
+`SETTINGS_WRITES`, the Helm value `api.settingsWrites`, turns settings
+changes off. Then every `/api/settings/` path answers 403 and the settings
+open read only. The chart turns them off by itself while the map may be
+exposed and oauth2-proxy is off, because nothing would stop a visitor from
+changing them. The map counts as exposed when the chart's ingress is on, when
+`extraObjects` holds your own route, or when the map's Service is not
+`ClusterIP`. Set `api.settingsWrites: true` once your ingress or proxy restricts
+`/api/settings/`.
+
+## Kubernetes
+
+- Only the collector pod gets a service account token. The API, the map, and
+  the bundled Memgraph run without one.
+- The collector, the API, and the map run as non-root users with every
+  capability dropped. The collector and the API also have a read-only root
+  filesystem.
+- A NetworkPolicy lets only the API and the collector reach the bundled
+  Memgraph. It takes effect where the cluster's network plugin enforces
+  NetworkPolicies. `memgraph.networkPolicy.enabled: false` removes it. An
+  external Memgraph needs its own login, set with `memgraph.existingSecret`.
+- The bundled Memgraph, started by `memgraph.deploy`, runs as Memgraph's own
+  user. Before it starts, a short init container runs as root to hand the data
+  volume to that user. Where root containers are not allowed, use an external
+  Memgraph instead.
+- `imagePullSecrets` references secrets you create. The chart never holds a
+  registry credential.

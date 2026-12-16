@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img">
+  <!-- The same glyph turned 90 degrees clockwise, for the detailed view. -->
+  <g transform="rotate(90 32 32)">
+  <title>Internet Gateway</title>
+  <desc>A private network connected two-way to the internet, shown as a globe.</desc>
+  <!-- Private network -->
+  <rect x="2" y="24.5" width="13" height="15" rx="3.5" fill="#EDE9FE" stroke="#6D28D9" stroke-width="2.2"/>
+  <rect x="6.5" y="30" width="4" height="4" rx="1" fill="#6D28D9"/>
+
+  <!-- Two-way connection -->
+  <g fill="none" stroke="#6D28D9" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M17 32H28M20 29l-3 3 3 3M25 29l3 3-3 3"/>
+  </g>
+
+  <!-- Internet (big globe) -->
+  <circle cx="46.5" cy="32" r="16" fill="#EDE9FE" stroke="#6D28D9" stroke-width="2.6"/>
+  <g fill="none" stroke="#6D28D9" stroke-width="1.8" stroke-linecap="round">
+    <ellipse cx="46.5" cy="32" rx="6.5" ry="16"/>
+    <path d="M30.5 32H62.5M32.6 24H60.4M32.6 40H60.4"/>
+  </g>
+  </g>
+</svg>

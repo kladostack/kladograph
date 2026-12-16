@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img">
+  <title>CloudFront Distribution</title>
+  <desc>Two rectangles angled toward the viewer like an open book, seen from the front.</desc>
+  <!-- Two rectangles angled like an open book: outer edges nearer, shaded for depth -->
+  <polygon points="3,8 31,18 31,46 3,56" fill="#8B5CF6" stroke="#8B5CF6" stroke-width="2" stroke-linejoin="round"/>
+  <polygon points="61,8 33,18 33,46 61,56" fill="#6D28D9" stroke="#6D28D9" stroke-width="2" stroke-linejoin="round"/>
+</svg>

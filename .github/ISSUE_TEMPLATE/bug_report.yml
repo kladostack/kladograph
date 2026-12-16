@@ -1,0 +1,64 @@
+name: Bug report
+description: Something does not work as described.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Remove real account ids, names, hostnames, addresses, and credentials from text, logs, and screenshots. Use placeholders such as `111111111111`.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Say also what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be reproduced?
+      placeholder: |
+        1. Open ...
+        2. Click ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown in Settings, under About.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install
+      options:
+        - Helm on Amazon EKS
+        - Helm on kind, k3d, or minikube
+        - Docker Compose
+        - Source checkout
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Deploy mode
+      options:
+        - server
+        - local
+        - I do not know
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser
+      description: For a problem on the map.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: From the collector, the API, or the browser console. Remove anything private first.
+      render: text

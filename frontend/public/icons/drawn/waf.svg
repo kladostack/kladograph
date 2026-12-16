@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img">
+  <title>WAF</title>
+  <desc>A brick wall inspects requests: two are blocked, one passes through the gap to the protected application.</desc>
+  <!-- Requests: two blocked, one allowed -->
+  <g fill="none" stroke="#1D4ED8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 18H12M4 46H12" />
+    <path d="M15 16l4 4M19 16l-4 4M15 44l4 4M19 44l-4 4" stroke-width="2.2" />
+    <path d="M4 32H45M42 29.2l3 2.8-3 2.8" />
+  </g>
+  <!-- Wall with a gap -->
+  <rect x="24" y="8" width="16" height="18" rx="4" fill="#1D4ED8" />
+  <rect x="24" y="38" width="16" height="18" rx="4" fill="#1D4ED8" />
+  <g fill="none" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round">
+    <path d="M26 14H38M26 20H38M30 9V14M34 15V20M30 21V25" />
+    <path d="M26 44H38M26 50H38M34 39V44M30 45V50M34 51V55" />
+  </g>
+  <!-- Protected app -->
+  <rect x="48" y="26" width="12" height="12" rx="3.5" fill="#DBEAFE" stroke="#1D4ED8" stroke-width="2.5" />
+  <rect x="52" y="30" width="4" height="4" rx="1" fill="#1D4ED8" />
+</svg>

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img">
+  <title>API Gateway</title>
+  <desc>Clients on the left send requests through a gate marked with curly braces, which routes them to backend services on the right.</desc>
+  <g transform="translate(0.25 -6)">
+    <!-- Clients (left) -->
+    <g fill="#6D28D9">
+      <circle cx="7" cy="20" r="3.5" />
+      <circle cx="7" cy="38" r="3.5" />
+      <circle cx="7" cy="56" r="3.5" />
+    </g>
+    <!-- Client-side bus and request arrow -->
+    <g fill="none" stroke="#6D28D9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10.5 20H11M10.5 38H11M10.5 56H11M11 20V56" />
+      <path d="M11 38H19" />
+      <path d="M14 35l4 3-4 3" />
+    </g>
+    <!-- The gate: a rounded square marked with { } -->
+    <rect x="19" y="25" width="26" height="26" rx="7" fill="#6D28D9" />
+    <g fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M29.5 30q-4 0-4 4v2q0 2-2 2q2 0 2 2v2q0 4 4 4" />
+      <path d="M34.5 30q4 0 4 4v2q0 2 2 2q-2 0-2 2v2q0 4-4 4" />
+    </g>
+    <!-- Routing to backend services (right) -->
+    <g fill="none" stroke="#6D28D9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M45 38H49" />
+      <path d="M45.5 35l3.5 3-3.5 3" />
+      <path d="M49 20V56M49 20H52M49 38H52M49 56H52" />
+    </g>
+    <g fill="#6D28D9">
+      <rect x="52" y="16" width="8" height="8" rx="1.5" />
+      <rect x="52" y="34" width="8" height="8" rx="1.5" />
+      <rect x="52" y="52" width="8" height="8" rx="1.5" />
+    </g>
+  </g>
+</svg>

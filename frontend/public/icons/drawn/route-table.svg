@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img">
+  <title>Route Table</title>
+  <desc>A table of rules: each row maps a destination to the target its traffic is sent to.</desc>
+  <!-- Table outline (no background fill) -->
+  <rect x="6" y="8" width="52" height="48" rx="7" fill="none" stroke="#1D4ED8" stroke-width="2.5"/>
+  <!-- Header -->
+  <path d="M6 15a7 7 0 0 1 7-7h38a7 7 0 0 1 7 7v5H6Z" fill="#1D4ED8"/>
+  <path d="M12 14H24M40 14H52" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
+  <!-- Row dividers -->
+  <path d="M6 32H58M6 44H58" fill="none" stroke="#1D4ED8" stroke-width="1.5"/>
+  <!-- Destination -> target rows -->
+  <g fill="none" stroke="#1D4ED8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 26H25"/>
+  <path d="M30 26H40M37 23.4l3 2.6-3 2.6"/>
+  <path d="M12 38H25"/>
+  <path d="M30 38H40M37 35.4l3 2.6-3 2.6"/>
+  <path d="M12 50H25"/>
+  <path d="M30 50H40M37 47.4l3 2.6-3 2.6"/>
+  </g>
+  <g fill="#1D4ED8">
+    <rect x="44" y="22.5" width="8" height="7" rx="2"/>
+    <rect x="44" y="34.5" width="8" height="7" rx="2"/>
+    <rect x="44" y="46.5" width="8" height="7" rx="2"/>
+  </g>
+</svg>

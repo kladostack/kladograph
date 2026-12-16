@@ -1,0 +1,13 @@
+{{- if and .Values.accounts (not .Values.existingAccountsConfigMap) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "kladograph.accountsConfigMap" . }}
+  labels:
+    {{- include "kladograph.labels" . | nindent 4 }}
+data:
+  accounts.yaml: |
+    {{- range .Values.accounts }}
+    - {{ toString . | quote }}
+    {{- end }}
+{{- end }}

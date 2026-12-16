@@ -1,0 +1,3 @@
+# Private account lists for docker compose. Only the keep file is committed.
+*
+!.gitignore

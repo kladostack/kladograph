@@ -1,0 +1,7 @@
+{{- /* Your own manifests, such as an Istio Gateway and VirtualService. Each
+     entry is a map or a string, and is rendered as a template, so it can use
+     the release name and the chart's helpers. */}}
+{{- range .Values.extraObjects }}
+---
+{{ if kindIs "string" . }}{{ tpl . $ }}{{ else }}{{ tpl (toYaml .) $ }}{{ end }}
+{{- end }}

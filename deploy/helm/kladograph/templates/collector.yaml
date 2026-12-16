@@ -1,0 +1,158 @@
+{{- $hasAccounts := or .Values.accounts .Values.existingAccountsConfigMap }}
+{{- $ssoCache := .Values.localAws.ssoCache.persistence }}
+{{- $ssoClaim := default (printf "%s-sso-cache" (include "kladograph.fullname" .)) $ssoCache.existingClaim }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "kladograph.fullname" . }}-collector
+  labels:
+    {{- include "kladograph.labels" . | nindent 4 }}
+    app.kubernetes.io/component: collector
+spec:
+  # One collector: cycles must not overlap.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "kladograph.selector" (dict "root" . "component" "collector") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kladograph.selector" (dict "root" . "component" "collector") | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        {{- if and .Values.accounts (not .Values.existingAccountsConfigMap) }}
+        checksum/accounts: {{ include (print $.Template.BasePath "/configmap-accounts.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "kladograph.serviceAccountName" . }}
+      {{- include "kladograph.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        {{- if eq .Values.deployMode "local" }}
+        # Your uid reads the mounted AWS folder; fsGroup makes a persistent
+        # sso-cache volume writable (a hostPath is left as it is).
+        runAsUser: {{ .Values.localAws.runAsUser }}
+        runAsGroup: {{ .Values.localAws.runAsGroup }}
+        fsGroup: {{ .Values.localAws.runAsGroup }}
+        {{- else }}
+        runAsUser: 10001
+        fsGroup: 10001
+        {{- end }}
+      containers:
+        - name: collector
+          image: {{ include "kladograph.backendImage" . }}
+          imagePullPolicy: {{ .Values.image.backend.pullPolicy }}
+          args: ["collector"]
+          env:
+            {{- include "kladograph.dbEnv" . | nindent 12 }}
+            - name: DEPLOY_MODE
+              value: {{ .Values.deployMode | quote }}
+            - name: SCAN_INTERVAL_SECONDS
+              value: {{ .Values.collector.intervalSeconds | quote }}
+            - name: AWS_REGIONS
+              value: {{ join "," .Values.aws.regions | quote }}
+            {{- if .Values.aws.profile }}
+            - name: AWS_PROFILE
+              value: {{ .Values.aws.profile | quote }}
+            {{- end }}
+            {{- if eq .Values.deployMode "local" }}
+            - name: AWS_SSO_LOGIN_WAIT_SECONDS
+              value: {{ .Values.aws.ssoLoginWaitSeconds | quote }}
+            - name: AWS_SSO_CACHE_DIR
+              value: /data/sso-cache
+            {{- end }}
+            {{- if eq .Values.deployMode "server" }}
+            - name: AWS_ROLE_NAME
+              value: {{ .Values.aws.roleName | quote }}
+            {{- end }}
+            - name: ACCOUNTS_FILE
+              value: /config/accounts.yaml
+            {{- with .Values.collector.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if $hasAccounts }}
+            - name: accounts
+              mountPath: /config
+              readOnly: true
+            {{- end }}
+            {{- if eq .Values.deployMode "local" }}
+            {{- if .Values.localAws.hostPath }}
+            # Read only: SSO tokens are read here, and written to sso-cache.
+            - name: aws
+              mountPath: /home/app/.aws
+              readOnly: true
+            {{- end }}
+            - name: sso-cache
+              mountPath: /data/sso-cache
+            {{- end }}
+          {{- with .Values.collector.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if $hasAccounts }}
+        - name: accounts
+          configMap:
+            name: {{ include "kladograph.accountsConfigMap" . }}
+        {{- end }}
+        {{- if eq .Values.deployMode "local" }}
+        {{- if .Values.localAws.hostPath }}
+        - name: aws
+          hostPath:
+            path: {{ .Values.localAws.hostPath }}
+            type: Directory
+        {{- end }}
+        - name: sso-cache
+          {{- if $ssoCache.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ $ssoClaim }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- end }}
+      {{- with .Values.collector.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.collector.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.collector.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- if and (eq .Values.deployMode "local") $ssoCache.enabled (not $ssoCache.existingClaim) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $ssoClaim }}
+  labels:
+    {{- include "kladograph.labels" . | nindent 4 }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with $ssoCache.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $ssoCache.size }}
+{{- end }}

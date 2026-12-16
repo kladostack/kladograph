@@ -1,0 +1,36 @@
+# Local mode on kind, k3d, or minikube, with your own AWS profiles. The node
+# must see your ~/.aws at /host/aws. For kind, create the cluster with:
+#
+#   kind: Cluster
+#   apiVersion: kind.x-k8s.io/v1alpha4
+#   nodes:
+#     - role: control-plane
+#       extraMounts:
+#         - hostPath: /home/example/.aws
+#           containerPath: /host/aws
+#           readOnly: true
+#
+#   helm install kladograph oci://ghcr.io/kladostack/charts/kladograph \
+#     -n kladograph --create-namespace -f local-kind.yaml
+deployMode: local
+
+aws:
+  regions: [eu-central-1]
+
+accounts:
+  - "111111111111"
+  - "222222222222"
+  # add one line per account
+
+localAws:
+  hostPath: /host/aws
+  runAsUser: 1000          # your uid, from id -u
+  runAsGroup: 1000         # your gid, from id -g
+  ssoCache:
+    persistence:
+      enabled: true        # keep sign-ins from the map across restarts
+
+memgraph:
+  deploy: true
+  persistence:
+    enabled: true

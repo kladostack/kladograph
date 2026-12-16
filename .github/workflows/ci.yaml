@@ -1,0 +1,471 @@
+# Tests, then multi-platform images and the Helm chart, pushed to the GitHub
+# container registry under one version. scripts/version.py computes it:
+#   pull request (open, new commit, label change): dev build, <next>-dev-<pr>.<run>
+#   push to main (a merge):  release; CI commits the bump to main and tags it
+#   manual run on main:      release, the version input or the bump input
+#   manual run elsewhere:    dev build, <next>-dev-<run>
+# <next> is the last release raised by the pull request's release:* label.
+# doc/developer-guide/ci-and-releases.md explains every step.
+name: ci
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release exactly this version (X.Y.Z). Empty: raise the last release by the bump below."
+        required: false
+        default: ""
+      bump:
+        description: "On main, with no version: which number to raise."
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # A newer commit replaces a PR run. A running release is never cut short, but
+  # GitHub keeps only the newest queued run: the release step reads every
+  # merge since the last tag, so no label is lost.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io
+  CHART_DIR: deploy/helm/kladograph
+  PLATFORMS: linux/amd64,linux/arm64
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.11.15"
+          python-version: "3.12"
+      - run: uv sync --locked
+      - name: Unit tests with coverage
+        # fail_under in pyproject.toml is the floor.
+        run: uv run pytest --cov --cov-report=term --cov-report=xml:coverage-unit.xml
+      - name: Coverage summary
+        if: always()
+        run: |
+          { echo "### Backend unit test coverage"; echo; uv run coverage report --format=markdown; } >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: coverage-backend-unit
+          path: backend/coverage-unit.xml
+          if-no-files-found: ignore
+
+  backend-integration:
+    runs-on: ubuntu-latest
+    services:
+      # A fresh, empty database for this job only. The tests delete everything in it.
+      memgraph:
+        image: memgraph/memgraph:3.13.2
+        ports: ["7687:7687"]
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      INTEGRATION_MEMGRAPH_URI: bolt://localhost:7687
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.11.15"
+          python-version: "3.12"
+      - run: uv sync --locked
+      - name: Wait for Memgraph
+        run: |
+          for _ in $(seq 1 30); do
+            uv run python -c "from neo4j import GraphDatabase; GraphDatabase.driver('$INTEGRATION_MEMGRAPH_URI').verify_connectivity()" 2>/dev/null && exit 0
+            sleep 2
+          done
+          echo "::error::Memgraph did not answer on $INTEGRATION_MEMGRAPH_URI"; exit 1
+      - name: Unit and integration tests with coverage
+        run: uv run pytest -m "integration or not integration" --cov --cov-fail-under=80 --cov-report=term --cov-report=xml:coverage-all.xml
+      - name: Coverage summary
+        if: always()
+        run: |
+          { echo "### Backend unit + integration coverage"; echo; uv run coverage report --format=markdown; } >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: coverage-backend-all
+          path: backend/coverage-all.xml
+          if-no-files-found: ignore
+
+  frontend-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - name: Tests with coverage
+        # COVERAGE_MIN in scripts/run-overview-walk-test.mjs is the floor.
+        run: npm run test:coverage | tee test.log
+      - name: Coverage summary
+        if: always()
+        run: |
+          {
+            echo "### Frontend test coverage"
+            echo
+            echo '```'
+            sed -n '/start of coverage report/,/end of coverage report/p' test.log | sed 's/^ℹ //' | grep -E '^(file|all files|-)' | cut -c1-80
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: coverage-frontend
+          path: frontend/coverage/lcov.info
+          if-no-files-found: ignore
+      - run: npm run build
+
+  # The production build in a real browser, against the real API and a fresh
+  # Memgraph seeded with the fake sample accounts. Wipes that database.
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      memgraph:
+        image: memgraph/memgraph:3.13.2
+        ports: ["7687:7687"]
+    env:
+      E2E_MEMGRAPH_URI: bolt://localhost:7687
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.11.15"
+          python-version: "3.12"
+      - run: uv sync --locked
+        working-directory: backend
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Type check the tests
+        run: npx tsc -p e2e --noEmit
+        working-directory: frontend
+      - name: End-to-end tests
+        # Builds the frontend, seeds the database, starts the API and the preview.
+        run: npm run test:e2e
+        working-directory: frontend
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 14
+
+  chart-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+      - name: Fetch the child charts
+        run: |
+          helm repo add dex https://charts.dexidp.io
+          helm repo add oauth2-proxy https://oauth2-proxy.github.io/manifests
+          helm dependency build "$CHART_DIR"
+      - name: Lint both deploy modes
+        run: |
+          helm lint "$CHART_DIR" --set deployMode=server --set 'accounts[0]=111111111111'
+          helm lint "$CHART_DIR" --set deployMode=local --set localAws.hostPath=/tmp/aws
+      - name: Lint the documented example values
+        run: |
+          ex=doc/install/helm/examples
+          helm lint "$CHART_DIR" -f "$ex/server-eks.yaml"
+          helm lint "$CHART_DIR" -f "$ex/local-kind.yaml"
+          helm lint "$CHART_DIR" -f "$ex/server-eks.yaml" -f "$ex/login-dex-keycloak.yaml"
+          helm lint "$CHART_DIR" -f "$ex/server-eks.yaml" -f "$ex/istio.yaml"
+          if helm template t "$CHART_DIR" -f "$ex/local-kind.yaml" --set collector.mode=dump >/dev/null 2>&1; then
+            echo "::error::an install must refuse the removed collector.mode dump"; exit 1
+          fi
+      - name: Version script tests
+        run: python3 -m unittest scripts/test_version.py
+      - name: Every version field matches, docs use <version>
+        run: python3 scripts/version.py check
+      - name: Documentation follows its writing rules
+        run: python3 scripts/check_doc_style.py
+      - name: Generated Helm docs are up to date
+        run: |
+          CONTAINER_TOOL=docker deploy/helm/helm-docs.sh
+          git diff --exit-code -- "$CHART_DIR/README.md" doc/install/helm/README.md \
+            || { echo "::error::Run deploy/helm/helm-docs.sh and commit the result"; exit 1; }
+
+  # The version of this run. On a release it also commits the bump to main
+  # and pushes the tag, so the images and the chart are built from that commit.
+  meta:
+    needs: [backend-tests, backend-integration, frontend-tests, e2e, chart-lint]
+    # A pull request from a fork has no write token: test only. Neither does a
+    # closed one (a label added during or after the merge): test only.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.state != 'closed')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write       # the release commit and tag on main
+      pull-requests: read   # the merged pull request's labels
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      ref: ${{ steps.v.outputs.ref }}
+      owner: ${{ steps.v.outputs.owner }}
+      release: ${{ steps.v.outputs.release }}
+      extra-tags: ${{ steps.v.outputs.extra-tags }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Every tag, so the script knows the last release.
+          fetch-depth: 0
+          # RELEASE_TOKEN may push to a protected main. See ci-and-releases.md#release-token.
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+      - id: v
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          RUN_NUMBER: ${{ github.run_number }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_BUMP: ${{ inputs.bump }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          echo "owner=${OWNER,,}" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = pull_request ]; then
+            # The run number stays the same on a re-run, so a re-run keeps its version.
+            version=$(python3 scripts/version.py dev --pr "$PR_NUMBER" --build "$RUN_NUMBER" --labels "$PR_LABELS")
+            { echo "version=$version"; echo "ref=$SHA"; echo "release=false"; echo "extra-tags=pr-$PR_NUMBER"; } >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = push ] || [ "$REF" = refs/heads/main ]; then
+            if [ "$EVENT" = push ]; then
+              # Every merge since the last release counts: GitHub drops a queued
+              # run when a newer push queues, so a skipped merge's label is
+              # carried by the next release.
+              last=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "$SHA" 2>/dev/null || true)
+              labels=""
+              for c in $(git rev-list --first-parent --max-count=50 "${last:+$last..}$SHA"); do
+                l=$(gh api "repos/$REPO/commits/$c/pulls" --jq '[.[0].labels[]?.name] | join(",")' 2>/dev/null || true)
+                labels="$labels${l:+,$l}"
+              done
+              labels="${labels#,}"
+              echo "Merged pull request labels since ${last:-the start}: ${labels:-none}"
+              python3 scripts/version.py release --source "$SHA" --labels "$labels"
+            elif [ -n "$INPUT_VERSION" ]; then
+              python3 scripts/version.py release --manual --source "$SHA" --version "$INPUT_VERSION"
+            else
+              python3 scripts/version.py release --manual --source "$SHA" --labels "release:$INPUT_BUMP"
+            fi
+            # release wrote version and ref.
+            { echo "release=true"; echo "extra-tags=latest"; } >> "$GITHUB_OUTPUT"
+          else
+            version=$(python3 scripts/version.py dev --build "$RUN_NUMBER")
+            { echo "version=$version"; echo "ref=$SHA"; echo "release=false"; echo "extra-tags="; } >> "$GITHUB_OUTPUT"
+          fi
+      - name: Summary
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          OWNER: ${{ steps.v.outputs.owner }}
+          RELEASE: ${{ steps.v.outputs.release }}
+          EXTRA: ${{ steps.v.outputs.extra-tags }}
+        run: |
+          {
+            echo "### $( [ "$RELEASE" = true ] && echo Release || echo 'Dev build' ) $VERSION"
+            echo
+            echo '```bash'
+            echo "docker pull $REGISTRY/$OWNER/kladograph-backend:$VERSION"
+            echo "docker pull $REGISTRY/$OWNER/kladograph-frontend:$VERSION"
+            echo "helm install kladograph oci://$REGISTRY/$OWNER/charts/kladograph --version $VERSION -f my-values.yaml"
+            echo '```'
+            [ -n "$EXTRA" ] && echo "Images are also tagged \`$EXTRA\`."
+            true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  images:
+    needs: meta
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write      # the signing identity
+      attestations: write
+    strategy:
+      matrix:
+        component: [backend, frontend]
+    env:
+      IMAGE: ghcr.io/${{ needs.meta.outputs.owner }}/kladograph-${{ matrix.component }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.meta.outputs.ref }}
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ vars.REGISTRY_USERNAME || github.actor }}
+          password: ${{ secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+      - id: docker-meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=${{ needs.meta.outputs.version }}
+            type=raw,value=${{ needs.meta.outputs.extra-tags }},enable=${{ needs.meta.outputs.extra-tags != '' }}
+            type=sha,prefix=sha-
+      - id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.component }}
+          platforms: ${{ env.PLATFORMS }}
+          push: true
+          tags: ${{ steps.docker-meta.outputs.tags }}
+          labels: ${{ steps.docker-meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.component }}
+          # The cache only speeds builds up: a denied cache write must not fail one.
+          cache-to: type=gha,mode=max,scope=${{ matrix.component }},ignore-error=true
+      # Signing, here and in the chart job. Keep the `private == false` guard on
+      # every step: on a private repository attestations need GitHub Enterprise
+      # Cloud and would fail the release, and cosign would write the repository's
+      # name to Sigstore's public log for good. On a public one it is always true.
+      - name: List the image's packages (SBOM)
+        if: github.event.repository.private == false
+        uses: anchore/sbom-action@v0.24.4
+        with:
+          image: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Attest the build
+        if: github.event.repository.private == false
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Attest the SBOM
+        if: github.event.repository.private == false
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          sbom-path: sbom.spdx.json
+          push-to-registry: true
+          create-storage-record: false
+      - uses: sigstore/cosign-installer@v4.1.4
+        if: github.event.repository.private == false
+      - name: Sign the image
+        if: github.event.repository.private == false
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "$IMAGE@$DIGEST"
+
+  chart:
+    needs: [meta, images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # the GitHub release on a release run
+      packages: write
+      id-token: write  # the signing identity
+      attestations: write
+    env:
+      CHART: ghcr.io/${{ needs.meta.outputs.owner }}/charts/kladograph
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.meta.outputs.ref }}
+      - uses: azure/setup-helm@v5
+      - name: Fetch the child charts
+        run: |
+          helm repo add dex https://charts.dexidp.io
+          helm repo add oauth2-proxy https://oauth2-proxy.github.io/manifests
+          helm dependency build "$CHART_DIR"
+      - name: Package with the image version
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+          OWNER: ${{ needs.meta.outputs.owner }}
+        run: |
+          # The published chart pulls the images pushed by this run (a fork
+          # pushes to its own owner).
+          sed -i -E "s#ghcr\.io/[^/]+/kladograph-#$REGISTRY/$OWNER/kladograph-#" "$CHART_DIR/values.yaml"
+          helm package "$CHART_DIR" --version "$VERSION" --app-version "$VERSION" --destination dist
+      - id: push
+        name: Push to the registry
+        env:
+          OWNER: ${{ needs.meta.outputs.owner }}
+          USERNAME: ${{ vars.REGISTRY_USERNAME || github.actor }}
+          TOKEN: ${{ secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | helm registry login "$REGISTRY" --username "$USERNAME" --password-stdin
+          out=$(helm push dist/*.tgz "oci://$REGISTRY/$OWNER/charts" 2>&1) || { echo "$out"; exit 1; }
+          echo "$out"
+          echo "digest=$(sed -n 's/^Digest: *//p' <<< "$out")" >> "$GITHUB_OUTPUT"
+          echo "Chart: oci://$REGISTRY/$OWNER/charts/kladograph" >> "$GITHUB_STEP_SUMMARY"
+      # Helm keeps its own login, the signing tools read Docker's.
+      - uses: docker/login-action@v4
+        if: github.event.repository.private == false
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ vars.REGISTRY_USERNAME || github.actor }}
+          password: ${{ secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+      - name: Attest the chart
+        if: github.event.repository.private == false
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ env.CHART }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - uses: sigstore/cosign-installer@v4.1.4
+        if: github.event.repository.private == false
+      - name: Sign the chart
+        if: github.event.repository.private == false
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "$CHART@$DIGEST"
+      - name: GitHub release
+        if: needs.meta.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          # A re-run finds the release and only refreshes its chart file.
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" dist/*.tgz --clobber
+            exit 0
+          fi
+          notes=()
+          [ -f "doc/releases/$VERSION.md" ] && notes=(--notes-file "doc/releases/$VERSION.md")
+          gh release create "v$VERSION" dist/*.tgz --verify-tag --title "v$VERSION" "${notes[@]}" --generate-notes

@@ -1,0 +1,58 @@
+# A login in front of the map, with Dex connected to Keycloak. Create the
+# secrets first, as in doc/install/authentication.md. Add it on top of
+# server-eks.yaml.
+dex:
+  enabled: true
+  config:
+    issuer: https://dex.example.com
+    staticClients:
+      - id: kladograph
+        name: kladograph
+        secretEnv: OAUTH2_PROXY_CLIENT_SECRET
+        redirectURIs:
+          - https://kladograph.example.com/oauth2/callback
+    connectors:
+      - type: oidc
+        id: keycloak
+        name: Keycloak
+        config:
+          issuer: https://keycloak.example.com/realms/example
+          clientID: dex
+          clientSecret: $KEYCLOAK_CLIENT_SECRET
+          redirectURI: https://dex.example.com/callback
+          scopes: [openid, profile, email, groups]
+          insecureEnableGroups: true
+  envVars:
+    - name: OAUTH2_PROXY_CLIENT_SECRET
+      valueFrom:
+        secretKeyRef:
+          name: kladograph-oauth2-proxy
+          key: client-secret
+    - name: KEYCLOAK_CLIENT_SECRET
+      valueFrom:
+        secretKeyRef:
+          name: dex-keycloak
+          key: client-secret
+  ingress:
+    enabled: true
+    className: nginx
+    hosts:
+      - host: dex.example.com
+        paths:
+          - path: /
+            pathType: ImplementationSpecific
+
+oauth2-proxy:
+  enabled: true
+  config:
+    existingSecret: kladograph-oauth2-proxy
+    configFile: |-
+      provider = "oidc"
+      oidc_issuer_url = "https://dex.example.com"
+      redirect_url = "https://kladograph.example.com/oauth2/callback"
+      upstreams = [ "http://kladograph:80" ]
+      email_domains = [ "*" ]
+      scope = "openid email profile groups"
+      cookie_secure = true
+      reverse_proxy = true
+      skip_provider_button = true

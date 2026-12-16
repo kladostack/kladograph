@@ -1,0 +1,42 @@
+# Raw describe dumps hold real account data. Copy them by hand.
+.local/
+
+# Secrets and local settings. The example file is the template.
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Node and build output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Logs, editors, OS
+*.log
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# A real account list for local runs stays on this machine.
+backend/accounts.yaml
+
+# Helm child charts, fetched by helm dependency build.
+deploy/helm/kladograph/charts/
+
+# Personal agent setup. AGENTS.md and CLAUDE.md are the shared guide; these
+# stay on each contributor's machine.
+AGENTS.local.md
+.claude/
+.cursor/
+.agents/
+skills-lock.json
+.change_history/

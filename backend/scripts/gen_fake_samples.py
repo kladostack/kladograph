@@ -1,0 +1,1277 @@
+"""Generate fake AWS describe samples for load testing the map.
+
+Writes ``.local/aws-resource-samples`` files in the exact format of
+``python -m collector --dump``, so ``python -m collector --feed-local --update``
+can load them. Every generated account id starts with ``99999``.
+
+    uv run python scripts/gen_fake_samples.py --prefix example --seed 42 --write-accounts
+
+Layout: two hub accounts own the transit gateways (EU: prod + nonprod in
+eu-central-1 and one in eu-west-1; US: prod + nonprod in us-east-1). Each of
+14 platforms has development, staging, preprod and prod accounts.
+The TGWs are shared into those accounts. Platforms 1-7 use the EU hub, 8-14 the US hub.
+One more account has no transit gateway at all: peered VPCs in two regions, a VPN
+gateway attached to a VPC with its routes propagated into the subnet route tables,
+and every ingress kind (load balancers, API gateways, WAF, CloudFront, Shield).
+VPCs are /24, subnets /27, all inside 172.16.0.0/16 (EU), 172.17.0.0/16 (US) and
+172.18.0.0/16 (the account without a transit gateway).
+"""
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import json
+import random
+import string
+import sys
+import uuid
+from collections import Counter, defaultdict
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from collector.aws.samples import SampleSink, accounts_file, samples_dir  # noqa: E402
+
+ID_PREFIX = "99999"
+ENVS = ("development", "staging", "preprod", "prod")
+PLATFORMS = (
+    "abc", "kfx", "nmo", "qlt", "vex", "dor", "hap",
+    "jun", "mir", "pel", "sto", "tav", "wiz", "yar",
+)
+REGION_AZS = {
+    "eu-central-1": ("euc1", ["a", "b", "c"]),
+    "us-east-1": ("use1", ["a", "b", "c", "d", "e", "f"]),
+    "eu-west-1": ("euw1", ["a", "b", "c"]),
+}
+ALB_ZONE = {"eu-central-1": "Z215JYRZR1TBD5", "us-east-1": "Z35SXDOTRQ7X7K", "eu-west-1": "Z32O12XQLNTSW2"}
+NLB_ZONE = {"eu-central-1": "Z3F0SRJ5LGBH90", "us-east-1": "Z26RNL4JYFTOTI", "eu-west-1": "Z2IFOLAFXWLO4F"}
+SUPERNET = "172.16.0.0/12"
+HUB_BLOCKS = {"eu": ipaddress.ip_network("172.16.0.0/16"), "us": ipaddress.ip_network("172.17.0.0/16"),
+              "none": ipaddress.ip_network("172.18.0.0/16")}
+VPC_ROLES = ("app", "stream", "edge", "srv", "batch", "analytics", "logging")
+SERVICES = ("api", "web", "auth", "dispatch", "index", "search", "events", "reports", "admin", "docs")
+
+
+# ---------------------------------------------------------------------------
+# Random helpers
+# ---------------------------------------------------------------------------
+class Gen:
+    def __init__(self, seed: int) -> None:
+        self.r = random.Random(seed)
+        self._seen: set[str] = set()
+
+    def _unique(self, make) -> str:
+        while True:
+            value = make()
+            if value not in self._seen:
+                self._seen.add(value)
+                return value
+
+    def aws_id(self, prefix: str) -> str:
+        return self._unique(lambda: f"{prefix}-0" + "".join(self.r.choices("0123456789abcdef", k=16)))
+
+    def hex(self, n: int) -> str:
+        return self._unique(lambda: "".join(self.r.choices("0123456789abcdef", k=n)))
+
+    def alnum(self, n: int, upper: bool = False) -> str:
+        chars = (string.ascii_uppercase if upper else string.ascii_lowercase) + string.digits
+        return self._unique(lambda: "".join(self.r.choices(chars, k=n)))
+
+    def time(self) -> str:
+        start = datetime(2021, 1, 1, tzinfo=timezone.utc)
+        moment = start + timedelta(seconds=self.r.randint(0, 4 * 365 * 86400))
+        return moment.replace(microsecond=0).isoformat()
+
+    def public_ip(self, block: str) -> str:
+        net = ipaddress.ip_network(block)
+        return self._unique(lambda: str(net[self.r.randint(1, net.num_addresses - 2)]))
+
+
+def tags(**pairs: str) -> list[dict[str, str]]:
+    return [{"Key": k, "Value": v} for k, v in pairs.items()]
+
+
+# ---------------------------------------------------------------------------
+# Model
+# ---------------------------------------------------------------------------
+@dataclass(eq=False)
+class Account:
+    id: str
+    name: str
+    env: str
+    hub: str  # "eu", "us", or "none" (no transit gateway)
+    code: str = ""
+    block: ipaddress.IPv4Network | None = None
+    regions: list[str] = field(default_factory=list)
+    vpcs: list["Vpc"] = field(default_factory=list)
+    items: list[tuple[str, str, str, dict[str, Any]]] = field(default_factory=list)
+
+    def add(self, rtype: str, item_id: str, region: str, item: dict[str, Any]) -> None:
+        self.items.append((rtype, item_id, region, item))
+
+
+@dataclass(eq=False)
+class Tgw:
+    id: str
+    key: str  # prod | nonprod | euw1
+    region: str
+    owner: Account
+    asn: int
+    spokes_rtb: str
+    hub_rtb: str
+    spokes: list[tuple[str, "Vpc"]] = field(default_factory=list)  # (attachment id, vpc)
+    hubs: list[tuple[str, "Vpc"]] = field(default_factory=list)
+    vpns: list[tuple[str, str, list[str]]] = field(default_factory=list)  # (att, vpn id, cidrs)
+    peerings: list[tuple[str, "Tgw", list[str]]] = field(default_factory=list)  # (att, peer, cidrs)
+
+
+@dataclass
+class Subnet:
+    id: str
+    cidr: str
+    az: str
+    tier: str  # public | private | data
+
+
+@dataclass(eq=False)
+class Vpc:
+    id: str
+    account: Account
+    region: str
+    cidr: str
+    name: str
+    role: str
+    subnets: list[Subnet] = field(default_factory=list)
+    igw: str | None = None
+    nats: dict[str, str] = field(default_factory=dict)  # az -> nat id (single NAT keyed "*")
+    tgws: list[Tgw] = field(default_factory=list)
+    vgw: str | None = None
+    vgw_cidrs: list[str] = field(default_factory=list)
+    peer_routes: list[tuple[str, str]] = field(default_factory=list)  # (cidr, pcx id)
+
+    def tier(self, name: str) -> list[Subnet]:
+        return [s for s in self.subnets if s.tier == name]
+
+
+# ---------------------------------------------------------------------------
+# Builder
+# ---------------------------------------------------------------------------
+class Builder:
+    def __init__(self, prefix: str, seed: int) -> None:
+        self.seed = seed
+        self.g = Gen(seed)
+        self.r = self.g.r
+        self.prefix = prefix
+        self.title = prefix.capitalize()
+        self.hubs: dict[str, Account] = {}
+        self.tgws: dict[str, dict[str, Tgw]] = {}  # hub -> key -> tgw
+        self.accounts: list[Account] = []
+        self._next_block: dict[str, int] = {hub: 0 for hub in HUB_BLOCKS}
+
+    # -- accounts --------------------------------------------------------
+    def _block(self, hub: str) -> ipaddress.IPv4Network:
+        index = self._next_block[hub]
+        self._next_block[hub] += 1
+        return list(HUB_BLOCKS[hub].subnets(new_prefix=21))[index]
+
+    def make_accounts(self) -> None:
+        self.hubs["eu"] = Account(f"{ID_PREFIX}0000001", f"{self.prefix}-network-hub-eu", "prod", "eu")
+        self.hubs["us"] = Account(f"{ID_PREFIX}0000002", f"{self.prefix}-network-hub-headq", "prod", "us")
+        for hub in self.hubs.values():
+            hub.block = self._block(hub.hub)
+            hub.regions = ["eu-central-1", "eu-west-1"] if hub.hub == "eu" else ["us-east-1"]
+            self.accounts.append(hub)
+        number = 100
+        for index, code in enumerate(PLATFORMS):
+            hub = "eu" if index < len(PLATFORMS) // 2 else "us"
+            for env in ENVS:
+                number += 1
+                acct = Account(f"{ID_PREFIX}{number:07d}", f"{self.prefix}-{code}-{env}", env, hub, code)
+                acct.block = self._block(hub)
+                if hub == "us":
+                    acct.regions = ["us-east-1"]
+                elif env == "prod" and self.r.random() < 0.6:
+                    acct.regions = ["eu-central-1", "eu-west-1"]
+                else:
+                    acct.regions = ["eu-central-1"]
+                self.accounts.append(acct)
+
+    # -- transit gateways ------------------------------------------------
+    def make_tgws(self) -> None:
+        layout = {"eu": [("prod", "eu-central-1"), ("nonprod", "eu-central-1"), ("euw1", "eu-west-1")],
+                  "us": [("prod", "us-east-1"), ("nonprod", "us-east-1")]}
+        asn = 64600
+        for hub, entries in layout.items():
+            self.tgws[hub] = {}
+            for key, region in entries:
+                asn += 1
+                self.tgws[hub][key] = Tgw(
+                    self.g.aws_id("tgw"), key, region, self.hubs[hub], asn,
+                    self.g.aws_id("tgw-rtb"), self.g.aws_id("tgw-rtb"),
+                )
+
+    def tgw_for(self, acct: Account, region: str) -> Tgw:
+        tgws = self.tgws[acct.hub]
+        if region == "eu-west-1":
+            return tgws["euw1"]
+        return tgws["prod" if acct.env == "prod" else "nonprod"]
+
+    def visible_tgws(self, acct: Account) -> list[Tgw]:
+        """RAM shares follow the environment: prod accounts see prod TGWs."""
+        if not acct.code:
+            return list(self.tgws[acct.hub].values())
+        return sorted({id(t): t for t in (self.tgw_for(acct, r) for r in acct.regions)}.values(),
+                      key=lambda t: t.id)
+
+    # -- VPCs ------------------------------------------------------------
+    def new_vpc(self, acct: Account, region: str, role: str, *, azs: int, public: bool,
+                data_azs: int, nat_per_az: bool) -> Vpc:
+        cidr = list(acct.block.subnets(new_prefix=24))[len(acct.vpcs)]
+        label = acct.code or "hub"
+        envname = acct.env if acct.code else region
+        vpc = Vpc(self.g.aws_id("vpc"), acct, region, str(cidr), f"{label}-{envname}-{role}-vpc", role)
+        slots = iter(cidr.subnets(new_prefix=27))
+        zones = [f"{region}{s}" for s in REGION_AZS[region][1][:azs]]
+        if public:
+            for az in zones:
+                vpc.subnets.append(Subnet(self.g.aws_id("subnet"), str(next(slots)), az, "public"))
+        for az in zones:
+            vpc.subnets.append(Subnet(self.g.aws_id("subnet"), str(next(slots)), az, "private"))
+        for az in zones[:data_azs]:
+            vpc.subnets.append(Subnet(self.g.aws_id("subnet"), str(next(slots)), az, "data"))
+        if public:
+            vpc.igw = self.g.aws_id("igw")
+            if nat_per_az:
+                vpc.nats = {az: self.g.aws_id("nat") for az in zones}
+            else:
+                vpc.nats = {"*": self.g.aws_id("nat")}
+        acct.vpcs.append(vpc)
+        return vpc
+
+    def make_hub_vpcs(self) -> None:
+        for hub, acct in self.hubs.items():
+            tgws = self.tgws[hub]
+            main_region = "eu-central-1" if hub == "eu" else "us-east-1"
+            egress = self.new_vpc(acct, main_region, "egress", azs=3, public=True, data_azs=0, nat_per_az=True)
+            inspection = self.new_vpc(acct, main_region, "inspection", azs=3, public=False, data_azs=0, nat_per_az=False)
+            shared = self.new_vpc(acct, main_region, "shared-srv", azs=3, public=False, data_azs=2, nat_per_az=False)
+            egress.tgws = [tgws["prod"], tgws["nonprod"]]
+            inspection.tgws = [tgws["prod"]]
+            shared.tgws = [tgws["prod"], tgws["nonprod"]]
+            if hub == "eu":
+                w_egress = self.new_vpc(acct, "eu-west-1", "egress", azs=3, public=True, data_azs=0, nat_per_az=False)
+                w_shared = self.new_vpc(acct, "eu-west-1", "shared-srv", azs=2, public=False, data_azs=2, nat_per_az=False)
+                w_egress.tgws = [tgws["euw1"]]
+                w_shared.tgws = [tgws["euw1"]]
+
+    def make_platform_vpcs(self) -> None:
+        for acct in self.accounts:
+            if not acct.code:
+                continue
+            prod = acct.env == "prod"
+            count = self.r.randint(3, 5) if prod else self.r.randint(1, 3)
+            regions = [acct.regions[0]] * count
+            if len(acct.regions) > 1:
+                extra = min(self.r.randint(1, 2), count - 1)
+                regions = [acct.regions[0]] * (count - extra) + [acct.regions[1]] * extra
+            roles = ["app"] + self.r.sample(VPC_ROLES[1:], count - 1)
+            for role, region in zip(roles, regions):
+                public = role != "logging" and (role == "app" or self.r.random() < 0.6)
+                vpc = self.new_vpc(
+                    acct, region, role,
+                    azs=3 if prod else 2,
+                    public=public,
+                    data_azs=2 if prod else (2 if role in ("app", "logging") else 0),
+                    nat_per_az=prod,
+                )
+                # A few non-prod laboratories are not attached to the TGW.
+                if prod or role == "app" or self.r.random() < 0.85:
+                    vpc.tgws = [self.tgw_for(acct, region)]
+
+    def make_vpc_peerings(self) -> None:
+        for acct in self.accounts:
+            if acct.env != "prod" or not acct.code:
+                continue
+            by_region = defaultdict(list)
+            for vpc in acct.vpcs:
+                by_region[vpc.region].append(vpc)
+            pairs = [(a, b) for vpcs in by_region.values() for i, a in enumerate(vpcs) for b in vpcs[i + 1:]]
+            for a, b in self.r.sample(pairs, min(len(pairs), self.r.randint(0, 2))):
+                pcx = self.g.aws_id("pcx")
+                a.peer_routes.append((b.cidr, pcx))
+                b.peer_routes.append((a.cidr, pcx))
+                item = {
+                    "AccepterVpcInfo": self._pcx_side(b), "RequesterVpcInfo": self._pcx_side(a),
+                    "Status": {"Code": "active", "Message": "Active"},
+                    "Tags": tags(Name=f"{a.name} to {b.name}"),
+                    "VpcPeeringConnectionId": pcx,
+                }
+                acct.add("VpcPeeringConnection", pcx, a.region, item)
+
+    @staticmethod
+    def _pcx_side(vpc: Vpc) -> dict[str, Any]:
+        return {
+            "CidrBlock": vpc.cidr, "CidrBlockSet": [{"CidrBlock": vpc.cidr}],
+            "OwnerId": vpc.account.id, "VpcId": vpc.id, "Region": vpc.region,
+            "PeeringOptions": {"AllowDnsResolutionFromRemoteVpc": False,
+                               "AllowEgressFromLocalClassicLinkToRemoteVpc": False,
+                               "AllowEgressFromLocalVpcToRemoteClassicLink": False},
+        }
+
+    # -- VPN -------------------------------------------------------------
+    def make_vpn(self) -> None:
+        cgw_blocks = iter(ipaddress.ip_network("192.168.0.0/16").subnets(new_prefix=24))
+        sites = ("dc-frankfurt", "dc-amsterdam", "office-berlin", "office-london", "party-party-a",
+                 "party-party-b", "dc-virginia", "office-newyork", "party-core", "dc-dublin")
+        for hub, acct in self.hubs.items():
+            tgws = self.tgws[hub]
+            vgw_vpcs = [v for v in acct.vpcs if v.role in ("egress", "shared-srv")][: 3 if hub == "eu" else 2]
+            for vpc in vgw_vpcs:
+                vpc.vgw = self.g.aws_id("vgw")
+            count = self.r.randint(5, 6) if hub == "eu" else self.r.randint(4, 5)
+            for n in range(count):
+                site = sites[(n + (0 if hub == "eu" else 5)) % len(sites)]
+                on_tgw = n % 2 == 0
+                if on_tgw:
+                    tgw = tgws["prod"] if n % 4 == 0 else tgws["nonprod"]
+                    region, vgw_vpc = tgw.region, None
+                else:
+                    vgw_vpc = vgw_vpcs[(n // 2) % len(vgw_vpcs)]
+                    tgw, region = None, vgw_vpc.region
+                cidrs = [str(next(cgw_blocks)) for _ in range(self.r.randint(1, 2))]
+                ip_block = "203.0.113.0/24" if hub == "eu" else "198.51.100.0/24"
+                vpn, item = self._customer_vpn(acct, region, site, cidrs, ip_block)
+                if tgw:
+                    item["TransitGatewayId"] = tgw.id
+                    item["GatewayAssociationState"] = "associated"
+                    att = self.g.aws_id("tgw-attach")
+                    tgw.vpns.append((att, vpn, cidrs))
+                else:
+                    item["VpnGatewayId"] = vgw_vpc.vgw
+                    vgw_vpc.vgw_cidrs.extend(cidrs)
+                acct.add("VpnConnection", vpn, region, item)
+            for vpc in vgw_vpcs:
+                acct.add("VpnGateway", vpc.vgw, vpc.region, {
+                    "State": "available", "Type": "ipsec.1",
+                    "VpcAttachments": [{"State": "attached", "VpcId": vpc.id}],
+                    "VpnGatewayId": vpc.vgw, "AmazonSideAsn": 64512,
+                    "Tags": tags(Name=f"{vpc.name}-vgw", Owner="Platform"),
+                })
+
+    def _customer_vpn(self, acct: Account, region: str, site: str, cidrs: list[str],
+                      ip_block: str, bgp: bool | None = None) -> tuple[str, dict[str, Any]]:
+        """A customer gateway and its VPN connection item; the caller picks the AWS side."""
+        cgw = self.g.aws_id("cgw")
+        if bgp is None:
+            bgp = self.r.random() < 0.5
+        acct.add("CustomerGateway", cgw, region, {
+            "BgpAsn": str(65000 + self.r.randint(1, 500)) if bgp else "65000",
+            "CustomerGatewayId": cgw,
+            "IpAddress": self.g.public_ip(ip_block),
+            "State": "available", "Type": "ipsec.1", "DeviceName": f"{site}-fw-01",
+            "Tags": tags(Name=f"{site}-cgw", Owner="Platform"),
+        })
+        vpn = self.g.aws_id("vpn")
+        outside = [self.g.public_ip("198.18.0.0/15") for _ in range(2)]
+        item: dict[str, Any] = {
+            "CustomerGatewayId": cgw, "Category": "VPN", "State": "available", "Type": "ipsec.1",
+            "VpnConnectionId": vpn,
+            "Options": {
+                "EnableAcceleration": False, "StaticRoutesOnly": not bgp,
+                "LocalIpv4NetworkCidr": "0.0.0.0/0", "RemoteIpv4NetworkCidr": "0.0.0.0/0",
+                "OutsideIpAddressType": "PublicIpv4", "TunnelInsideIpVersion": "ipv4",
+                "TunnelOptions": [
+                    {"OutsideIpAddress": ip, "TunnelInsideCidr": f"169.254.{self.r.randint(10, 250)}.{4 * i}/30",
+                     "IkeVersions": [{"Value": "ikev2"}], "StartupAction": "start",
+                     "LogOptions": {"CloudWatchLogOptions": {"LogEnabled": False}}}
+                    for i, ip in enumerate(outside)
+                ],
+            },
+            "Routes": [] if bgp else [
+                {"DestinationCidrBlock": c, "Source": "Static", "State": "available"} for c in cidrs
+            ],
+            "Tags": tags(Name=f"{site}-vpn"),
+            "VgwTelemetry": [
+                {"AcceptedRouteCount": len(cidrs) if bgp else 0, "LastStatusChange": self.g.time(),
+                 "OutsideIpAddress": ip, "Status": self.r.choice(["UP", "UP", "DOWN"]), "StatusMessage": ""}
+                for ip in outside
+            ],
+        }
+        return vpn, item
+
+    def make_tgw_peerings(self) -> None:
+        eu, us = self.tgws["eu"], self.tgws["us"]
+        pairs = [(eu["prod"], eu["euw1"]), (eu["prod"], us["prod"])]
+        for req, acc in pairs:
+            att = self.g.aws_id("tgw-attach")
+            req.peerings.append((att, acc, []))
+            acc.peerings.append((att, req, []))
+            item = {
+                "TransitGatewayAttachmentId": att,
+                "RequesterTgwInfo": {"TransitGatewayId": req.id, "OwnerId": req.owner.id, "Region": req.region},
+                "AccepterTgwInfo": {"TransitGatewayId": acc.id, "OwnerId": acc.owner.id, "Region": acc.region},
+                "Status": {"Code": "available", "Message": "Available"}, "State": "available",
+                "CreationTime": self.g.time(), "Tags": tags(Name=f"{req.key}-{req.region}-to-{acc.key}-{acc.region}"),
+            }
+            req.owner.add("TransitGatewayPeeringAttachment", att, req.region, item)
+            if acc.owner is not req.owner:
+                acc.owner.add("TransitGatewayPeeringAttachment", att, acc.region, item)
+            # Peering attachments also appear in the generic attachment list. One id
+            # covers both sides, so an owner that holds both sides keeps one file.
+            sides = [(req, acc)] if acc.owner is req.owner else [(req, acc), (acc, req)]
+            for side, peer in sides:
+                side.owner.add("TransitGatewayAttachment", att, side.region, {
+                    "TransitGatewayAttachmentId": att, "TransitGatewayId": side.id,
+                    "TransitGatewayOwnerId": side.owner.id, "ResourceOwnerId": peer.owner.id,
+                    "ResourceType": "peering", "ResourceId": peer.id, "State": "available",
+                    "Association": {"TransitGatewayRouteTableId": side.hub_rtb, "State": "associated"},
+                    "CreationTime": item["CreationTime"], "Tags": item["Tags"],
+                })
+
+    # -- emit ------------------------------------------------------------
+    def emit_vpc(self, vpc: Vpc) -> None:
+        acct, region = vpc.account, vpc.region
+        env_tag = f"{self.title} {vpc.account.code.upper() or 'Network'} {vpc.account.env.capitalize()}"
+        acct.add("Vpc", vpc.id, region, {
+            "CidrBlock": vpc.cidr, "DhcpOptionsId": self.g.aws_id("dopt")[:13], "State": "available",
+            "VpcId": vpc.id, "OwnerId": acct.id, "InstanceTenancy": "default",
+            "CidrBlockAssociationSet": [{"AssociationId": self.g.aws_id("vpc-cidr-assoc"), "CidrBlock": vpc.cidr,
+                                         "CidrBlockState": {"State": "associated"}}],
+            "IsDefault": False, "Tags": tags(Name=vpc.name, Environment=env_tag, Owner="Platform"),
+        })
+        prefix = vpc.name.removesuffix("-vpc")
+        for sn in vpc.subnets:
+            acct.add("Subnet", sn.id, region, {
+                "AvailabilityZone": sn.az, "AvailabilityZoneId": self._zone_id(acct, sn.az),
+                "AvailableIpAddressCount": 27 - self.r.randint(0, 20), "CidrBlock": sn.cidr,
+                "DefaultForAz": False, "MapPublicIpOnLaunch": sn.tier == "public",
+                "MapCustomerOwnedIpOnLaunch": False, "State": "available", "SubnetId": sn.id,
+                "VpcId": vpc.id, "OwnerId": acct.id, "AssignIpv6AddressOnCreation": False,
+                "Ipv6CidrBlockAssociationSet": [],
+                "Tags": tags(Name=f"{prefix}-{sn.tier}-{sn.az}", Tier=sn.tier, Environment=env_tag),
+                "SubnetArn": f"arn:aws:ec2:{region}:{acct.id}:subnet/{sn.id}",
+                "EnableDns64": False, "Ipv6Native": False,
+                "PrivateDnsNameOptionsOnLaunch": {"HostnameType": "ip-name", "EnableResourceNameDnsARecord": False,
+                                                  "EnableResourceNameDnsAAAARecord": False},
+            })
+        if vpc.igw:
+            acct.add("InternetGateway", vpc.igw, region, {
+                "Attachments": [{"State": "available", "VpcId": vpc.id}], "InternetGatewayId": vpc.igw,
+                "OwnerId": acct.id, "Tags": tags(Name=f"{prefix}-igw", Environment=env_tag),
+            })
+        publics = vpc.tier("public")
+        for az, nat in vpc.nats.items():
+            home = next((s for s in publics if s.az == az), publics[0])
+            net = ipaddress.ip_network(home.cidr)
+            acct.add("NatGateway", nat, region, {
+                "CreateTime": self.g.time(),
+                "NatGatewayAddresses": [{
+                    "AllocationId": self.g.aws_id("eipalloc"), "NetworkInterfaceId": self.g.aws_id("eni"),
+                    "PrivateIp": str(net[self.r.randint(4, 30)]), "PublicIp": self.g.public_ip("198.18.0.0/15"),
+                    "AssociationId": self.g.aws_id("eipassoc"), "IsPrimary": True, "Status": "succeeded",
+                }],
+                "NatGatewayId": nat, "State": "available", "SubnetId": home.id, "VpcId": vpc.id,
+                "Tags": tags(Name=f"{prefix}-nat-{home.az}", Environment=env_tag),
+                "ConnectivityType": "public",
+            })
+        self.emit_route_tables(vpc)
+        for tgw in vpc.tgws:
+            att = self.g.aws_id("tgw-attach")
+            is_hub = acct is tgw.owner
+            (tgw.hubs if is_hub else tgw.spokes).append((att, vpc))
+            item = {
+                "TransitGatewayAttachmentId": att, "TransitGatewayId": tgw.id,
+                "TransitGatewayOwnerId": tgw.owner.id, "ResourceOwnerId": acct.id,
+                "ResourceType": "vpc", "ResourceId": vpc.id, "State": "available",
+                "Association": {"TransitGatewayRouteTableId": tgw.hub_rtb if is_hub else tgw.spokes_rtb,
+                                "State": "associated"},
+                "CreationTime": self.g.time(), "Tags": tags(Name=f"{vpc.name}-{tgw.key}-attachment"),
+            }
+            acct.add("TransitGatewayAttachment", att, region, item)
+            if not is_hub:
+                tgw.owner.add("TransitGatewayAttachment", att, region, item)
+
+    def emit_route_tables(self, vpc: Vpc) -> None:
+        acct, region = vpc.account, vpc.region
+        local = {"DestinationCidrBlock": vpc.cidr, "GatewayId": "local", "Origin": "CreateRouteTable", "State": "active"}
+        tgw = vpc.tgws[0] if vpc.tgws else None
+
+        def route(cidr: str, **target: str) -> dict[str, Any]:
+            return {"DestinationCidrBlock": cidr, **target, "Origin": "CreateRoute", "State": "active"}
+
+        def common() -> list[dict[str, Any]]:
+            out = [route(c, VpcPeeringConnectionId=p) for c, p in vpc.peer_routes]
+            if vpc.vgw:
+                out += [{"DestinationCidrBlock": c, "GatewayId": vpc.vgw,
+                         "Origin": "EnableVgwRoutePropagation", "State": "active"} for c in vpc.vgw_cidrs]
+            if tgw:
+                out.append(route(SUPERNET, TransitGatewayId=tgw.id))
+            return out
+
+        def table(name: str, subnets: list[Subnet], routes: list[dict[str, Any]], main: bool = False) -> None:
+            rtb = self.g.aws_id("rtb")
+            assocs = [{"Main": False, "RouteTableAssociationId": self.g.aws_id("rtbassoc"), "RouteTableId": rtb,
+                       "SubnetId": s.id, "AssociationState": {"State": "associated"}} for s in subnets]
+            if main:
+                assocs.insert(0, {"Main": True, "RouteTableAssociationId": self.g.aws_id("rtbassoc"),
+                                  "RouteTableId": rtb, "AssociationState": {"State": "associated"}})
+            acct.add("RouteTable", rtb, region, {
+                "Associations": assocs,
+                "PropagatingVgws": [{"GatewayId": vpc.vgw}] if vpc.vgw and not main else [],
+                "RouteTableId": rtb, "Routes": [local] + routes,
+                "Tags": tags(Name=name), "VpcId": vpc.id, "OwnerId": acct.id,
+            })
+
+        prefix = vpc.name.removesuffix("-vpc")
+        table(f"{prefix}-main", [], [], main=True)
+        publics = vpc.tier("public")
+        if publics:
+            table(f"{prefix}-public", publics, common() + [route("0.0.0.0/0", GatewayId=vpc.igw)])
+        privates = vpc.tier("private")
+        for sn in privates:
+            if vpc.nats:
+                default = [route("0.0.0.0/0", NatGatewayId=vpc.nats.get(sn.az) or vpc.nats["*"])]
+            elif tgw:
+                default = [route("0.0.0.0/0", TransitGatewayId=tgw.id)]
+            else:
+                default = []
+            table(f"{prefix}-private-{sn.az}", [sn], common() + default)
+        datas = vpc.tier("data")
+        if datas:
+            table(f"{prefix}-logging", datas, common())
+
+    def _zone_id(self, acct: Account, az: str) -> str:
+        region = az[:-1]
+        short, letters = REGION_AZS[region]
+        order = self._az_order(acct, region)
+        return f"{short}-az{order[letters.index(az[-1])]}"
+
+    def _az_order(self, acct: Account, region: str) -> list[int]:
+        # Zone ids are shuffled per account, as on AWS. Stable per account and region.
+        rng = random.Random(f"{acct.id}-{region}")
+        ids = list(range(1, len(REGION_AZS[region][1]) + 1))
+        rng.shuffle(ids)
+        return ids
+
+    def emit_azs(self, acct: Account) -> None:
+        for region, (_short, letters) in REGION_AZS.items():
+            for letter in letters:
+                az = f"{region}{letter}"
+                acct.add("AvailabilityZone", az, region, {
+                    "State": "available", "OptInStatus": "opt-in-not-required", "Messages": [],
+                    "RegionName": region, "ZoneName": az, "ZoneId": self._zone_id(acct, az),
+                    "GroupName": f"{region}-zg-1", "NetworkBorderGroup": region, "ZoneType": "availability-zone",
+                })
+
+    def emit_tgws(self) -> None:
+        for acct in self.accounts:
+            for tgw in self.visible_tgws(acct):
+                owned = acct is tgw.owner
+                acct.add("TransitGateway", tgw.id, tgw.region, {
+                    "TransitGatewayId": tgw.id,
+                    "TransitGatewayArn": f"arn:aws:ec2:{tgw.region}:{tgw.owner.id}:transit-gateway/{tgw.id}",
+                    "State": "available", "OwnerId": tgw.owner.id, "CreationTime": "2022-03-14T09:30:00+00:00",
+                    "Options": {
+                        "AmazonSideAsn": tgw.asn, "AutoAcceptSharedAttachments": "enable",
+                        "DefaultRouteTableAssociation": "enable", "AssociationDefaultRouteTableId": tgw.spokes_rtb,
+                        "DefaultRouteTablePropagation": "disable", "PropagationDefaultRouteTableId": tgw.hub_rtb,
+                        "VpnEcmpSupport": "enable", "DnsSupport": "enable",
+                        "SecurityGroupReferencingSupport": "disable", "MulticastSupport": "disable",
+                    },
+                    # A shared-in TGW carries no owner tags, as in a real dump.
+                    "Tags": tags(Name=f"{tgw.owner.name.removeprefix(self.prefix + '-')}-{tgw.key}") if owned else [],
+                })
+
+    def emit_tgw_routing(self) -> None:
+        for hub in self.tgws.values():
+            for tgw in hub.values():
+                acct, region = tgw.owner, tgw.region
+                for rtb, name, default in ((tgw.spokes_rtb, "spokes", True), (tgw.hub_rtb, "hub", False)):
+                    acct.add("TgwRouteTable", rtb, region, {
+                        "TransitGatewayRouteTableId": rtb, "TransitGatewayId": tgw.id, "State": "available",
+                        "DefaultAssociationRouteTable": default, "DefaultPropagationRouteTable": not default,
+                        "CreationTime": "2022-03-14T09:31:00+00:00", "Tags": tags(Name=f"{tgw.key}-{name}"),
+                    })
+                for att, vpn, _cidrs in tgw.vpns:
+                    acct.add("TransitGatewayAttachment", att, region, {
+                        "TransitGatewayAttachmentId": att, "TransitGatewayId": tgw.id,
+                        "TransitGatewayOwnerId": acct.id, "ResourceOwnerId": acct.id,
+                        "ResourceType": "vpn", "ResourceId": vpn, "State": "available",
+                        "Association": {"TransitGatewayRouteTableId": tgw.hub_rtb, "State": "associated"},
+                        "CreationTime": self.g.time(), "Tags": [],
+                    })
+                # spokes -> hub table; hub VPCs and VPNs -> spokes table.
+                plan = {tgw.hub_rtb: [(a, v.id, "vpc", [v.cidr]) for a, v in tgw.spokes],
+                        tgw.spokes_rtb: [(a, v.id, "vpc", [v.cidr]) for a, v in tgw.hubs]
+                        + [(a, vpn, "vpn", c) for a, vpn, c in tgw.vpns]}
+                for rtb, props in plan.items():
+                    for att, res, rtype, cidrs in props:
+                        acct.add("TransitGatewayRouteTablePropagation", f"{rtb}-{att}", region, {
+                            "TransitGatewayAttachmentId": att, "ResourceId": res, "ResourceType": rtype,
+                            "State": "enabled", "TransitGatewayRouteTableId": rtb,
+                        })
+                        for cidr in cidrs:
+                            self._tgw_route(acct, region, rtb, cidr, att, res, rtype, "propagated")
+                egress = next((a for a, v in tgw.hubs if v.role == "egress"), None)
+                if egress:
+                    vpc_id = next(v.id for a, v in tgw.hubs if a == egress)
+                    self._tgw_route(acct, region, tgw.spokes_rtb, "0.0.0.0/0", egress, vpc_id, "vpc", "static")
+                for att, peer, _ in tgw.peerings:
+                    if peer.owner is tgw.owner:
+                        cidrs = [v.cidr for _, v in peer.spokes + peer.hubs]
+                    else:
+                        cidrs = [str(HUB_BLOCKS[peer.owner.hub])]
+                    for rtb in (tgw.spokes_rtb, tgw.hub_rtb):
+                        for cidr in cidrs:
+                            self._tgw_route(acct, region, rtb, cidr, att, peer.id, "peering", "static")
+
+    @staticmethod
+    def _tgw_route(acct: Account, region: str, rtb: str, cidr: str, att: str, res: str, rtype: str, kind: str) -> None:
+        acct.add("TransitGatewayRoute", f"{rtb}-{cidr}-{res}", region, {
+            "DestinationCidrBlock": cidr, "TransitGatewayRouteTableAnnouncementId": "",
+            "TransitGatewayAttachments": [{"ResourceId": res, "TransitGatewayAttachmentId": att, "ResourceType": rtype}],
+            "Type": kind, "State": "active", "TransitGatewayRouteTableId": rtb,
+        })
+
+    # -- edge services ---------------------------------------------------
+    def emit_load_balancers(self, acct: Account) -> list[dict[str, Any]]:
+        prod = acct.env == "prod"
+        count = self.r.randint(3, 9) if prod else self.r.randint(0, 3)
+        public_lbs: list[dict[str, Any]] = []
+        candidates = [v for v in acct.vpcs if v.tier("private")]
+        for n in range(count):
+            vpc = self.r.choice(candidates)
+            region = vpc.region
+            internet = bool(vpc.tier("public")) and self.r.random() < 0.5
+            kind = "application" if self.r.random() < 0.7 else "network"
+            svc = self.r.choice(SERVICES)
+            name = f"{acct.code}-{acct.env[:4]}-{svc}-{'alb' if kind == 'application' else 'nlb'}-{n}"
+            subnets = vpc.tier("public" if internet else "private")
+            lb_hash = self.g.hex(16)
+            arn = (f"arn:aws:elasticloadbalancing:{region}:{acct.id}:loadbalancer/"
+                   f"{'app' if kind == 'application' else 'net'}/{name}/{lb_hash}")
+            if kind == "network":
+                dns = f"{name}-{lb_hash}.elb.{region}.amazonaws.com"
+            else:
+                dns = f"{'internal-' if not internet else ''}{name}-{self.r.randint(10**9, 10**10 - 1)}.{region}.elb.amazonaws.com"
+            zones = []
+            for sn in subnets:
+                addresses = []
+                if kind == "network" and internet:
+                    addresses = [{"IpAddress": self.g.public_ip("198.18.0.0/15"),
+                                  "AllocationId": self.g.aws_id("eipalloc")}]
+                zones.append({"ZoneName": sn.az, "SubnetId": sn.id, "LoadBalancerAddresses": addresses})
+            item: dict[str, Any] = {
+                "LoadBalancerArn": arn, "DNSName": dns,
+                "CanonicalHostedZoneId": (ALB_ZONE if kind == "application" else NLB_ZONE)[region],
+                "CreatedTime": self.g.time(), "LoadBalancerName": name,
+                "Scheme": "internet-facing" if internet else "internal", "VpcId": vpc.id,
+                "State": {"Code": "active"}, "Type": kind, "AvailabilityZones": zones, "IpAddressType": "ipv4",
+            }
+            if kind == "application":
+                item["SecurityGroups"] = [self.g.aws_id("sg")]
+            acct.add("LoadBalancer", arn, region, item)
+            if internet:
+                public_lbs.append(item)
+        return public_lbs
+
+    def emit_cloudfront(self, acct: Account, public_lbs: list[dict[str, Any]]) -> None:
+        prod = acct.env == "prod"
+        count = self.r.randint(2, 7) if prod else self.r.randint(0, 2)
+        domain = f"{acct.code}-{acct.env}.example.com"
+        for n in range(count):
+            dist = "E" + self.g.alnum(13, upper=True)
+            svc = self.r.choice(SERVICES)
+            bucket = f"{self.prefix}-{acct.code}-{acct.env}-{svc}-{n}"
+            origins = [{
+                "Id": f"s3-{bucket}", "DomainName": f"{bucket}.s3.{acct.regions[0]}.amazonaws.com",
+                "OriginPath": "", "CustomHeaders": {"Quantity": 0}, "S3OriginConfig": {"OriginAccessIdentity": ""},
+                "ConnectionAttempts": 3, "ConnectionTimeout": 10, "OriginShield": {"Enabled": False},
+            }]
+            behaviors = []
+            if public_lbs and self.r.random() < 0.6:
+                lb = self.r.choice(public_lbs)
+                origins.append({
+                    "Id": f"lb-{lb['LoadBalancerName']}", "DomainName": lb["DNSName"], "OriginPath": "",
+                    "CustomHeaders": {"Quantity": 0}, "ConnectionAttempts": 3, "ConnectionTimeout": 10,
+                    "CustomOriginConfig": {"HTTPPort": 80, "HTTPSPort": 443, "OriginProtocolPolicy": "https-only"},
+                    "OriginShield": {"Enabled": False},
+                })
+                behaviors.append({"PathPattern": "/api/*", "TargetOriginId": origins[-1]["Id"],
+                                  "ViewerProtocolPolicy": "https-only"})
+            acct.add("CloudFront", dist, "global", {
+                "Id": dist, "ARN": f"arn:aws:cloudfront::{acct.id}:distribution/{dist}", "Status": "Deployed",
+                "LastModifiedTime": self.g.time(), "DomainName": f"d{self.g.alnum(13)}.cloudfront.net",
+                "Aliases": {"Quantity": 1, "Items": [f"{svc}{n}.{domain}"]},
+                "Origins": {"Quantity": len(origins), "Items": origins}, "OriginGroups": {"Quantity": 0},
+                "DefaultCacheBehavior": {"TargetOriginId": origins[0]["Id"], "ViewerProtocolPolicy": "redirect-to-https",
+                                         "Compress": True, "CachePolicyId": "658327ea-f89d-4fab-a63d-7e88639e58f6"},
+                "CacheBehaviors": {"Quantity": len(behaviors), "Items": behaviors} if behaviors else {"Quantity": 0},
+                "CustomErrorResponses": {"Quantity": 0},
+                "Comment": f"{svc} distribution for {acct.code} {acct.env}", "PriceClass": "PriceClass_100",
+                "Enabled": True, "HttpVersion": "http2", "IsIPV6Enabled": True, "Staging": False,
+                "ViewerCertificate": {"CloudFrontDefaultCertificate": False, "SSLSupportMethod": "sni-only",
+                                      "MinimumProtocolVersion": "TLSv1.2_2021", "CertificateSource": "acm"},
+                "Restrictions": {"GeoRestriction": {"RestrictionType": "none", "Quantity": 0}}, "WebACLId": "",
+            })
+
+    def emit_integrations(self, acct: Account) -> None:
+        """One form each: a REST VPC link, a REST URL, and an HTTP listener ARN."""
+        lbs = [(region, item) for rtype, _i, region, item in acct.items if rtype == "LoadBalancer"]
+        for rtype, _i, region, item in list(acct.items):
+            local = [lb for r, lb in lbs if r == region]
+            if not local or self.r.random() > 0.6:
+                continue
+            lb = self.r.choice(local)
+            if rtype == "ApiGatewayResource" and item.get("resourceMethods"):
+                integration: dict[str, Any] = {"type": "HTTP_PROXY", "httpMethod": "ANY"}
+                if lb["Type"] == "network":
+                    link = self.g.alnum(6)
+                    acct.add("ApiGatewayVpcLink", link, region, {
+                        "id": link, "name": f"{lb['LoadBalancerName']}-link", "status": "AVAILABLE",
+                        "targetArns": [lb["LoadBalancerArn"]],
+                    })
+                    integration.update(connectionType="VPC_LINK", connectionId=link, uri=f"http://{lb['DNSName']}/")
+                else:
+                    integration.update(connectionType="INTERNET", uri=f"https://{lb['DNSName']}/")
+                for method in item["resourceMethods"].values():
+                    method["methodIntegration"] = integration
+            elif rtype == "ApiGatewayRoute":
+                listener = lb["LoadBalancerArn"].replace(":loadbalancer/", ":listener/") + f"/{self.g.hex(16)}"
+                iid = self.g.alnum(7)
+                acct.add("ApiGatewayIntegration", f"{item['ApiId']}-{iid}", region, {
+                    "IntegrationId": iid, "IntegrationType": "HTTP_PROXY", "ConnectionType": "VPC_LINK",
+                    "ConnectionId": self.g.alnum(6), "IntegrationMethod": "ANY", "IntegrationUri": listener,
+                    "PayloadFormatVersion": "1.0", "ApiId": item["ApiId"],
+                })
+
+    # -- protection --------------------------------------------------------
+    def _web_acl(self, acct: Account, region: str, scope: str, name: str) -> dict[str, Any]:
+        acl_id = str(uuid.UUID(self.g.hex(32)))
+        path = "global" if scope == "CLOUDFRONT" else "regional"
+        where = "us-east-1" if scope == "CLOUDFRONT" else region
+        arn = f"arn:aws:wafv2:{where}:{acct.id}:{path}/webacl/{name}/{acl_id}"
+        visibility = {"SampledRequestsEnabled": True, "CloudWatchMetricsEnabled": True, "MetricName": name}
+        rules: list[dict[str, Any]] = [
+            {"Name": "AWS-AWSManagedRulesCommonRuleSet", "Priority": 0, "OverrideAction": {"None": {}},
+             "Statement": {"ManagedRuleGroupStatement": {"VendorName": "AWS", "Name": "AWSManagedRulesCommonRuleSet"}},
+             "VisibilityConfig": visibility},
+            {"Name": "rate-limit", "Priority": 1, "Action": {"Block": {}},
+             "Statement": {"RateBasedStatement": {"Limit": 2000, "AggregateKeyType": "IP"}},
+             "VisibilityConfig": visibility},
+        ]
+        if self.r.random() < 0.5:
+            rules.append({"Name": "block-admin-path", "Priority": 2, "Action": {"Block": {}},
+                          "Statement": {"ByteMatchStatement": {
+                              "SearchString": "/admin", "FieldToMatch": {"UriPath": {}},
+                              "TextTransformations": [{"Priority": 0, "Type": "NONE"}],
+                              "PositionalConstraint": "STARTS_WITH"}},
+                          "VisibilityConfig": visibility})
+        item = {"Name": name, "Id": acl_id, "ARN": arn, "DefaultAction": {"Allow": {}},
+                "Description": f"{name} web ACL", "Rules": rules, "VisibilityConfig": visibility,
+                "Capacity": 700 + 50 * len(rules), "ManagedByFirewallManager": False,
+                "LabelNamespace": f"awswaf:{acct.id}:webacl:{name}:", "Scope": scope}
+        acct.add("WafWebAcl", acl_id, "global" if scope == "CLOUDFRONT" else region, item)
+        return item
+
+    def emit_waf(self, acct: Account) -> None:
+        """Regional ACLs per region, one global ACL. Some stay unattached."""
+        def items(rtype: str) -> list[tuple[str, str, dict[str, Any]]]:
+            return [(i, region, item) for t, i, region, item in acct.items if t == rtype]
+
+        for region in acct.regions:
+            lbs = [item["LoadBalancerArn"] for _i, r, item in items("LoadBalancer")
+                   if r == region and item["Type"] == "application"]
+            rest = [item for _i, r, item in items("ApiGatewayStage") if r == region]
+            if not lbs and not rest:
+                continue
+            acl = self._web_acl(acct, region, "REGIONAL", f"{acct.code}-{region}-web")
+            attached = self.r.sample(lbs, self.r.randint(0, len(lbs)))
+            stages = [f"arn:aws:apigateway:{region}::/restapis/{s['restApiId']}/stages/{s['stageName']}" for s in rest]
+            for rtype, arns in (("APPLICATION_LOAD_BALANCER", attached), ("API_GATEWAY", stages)):
+                acct.add("WafWebAclResources", f"{acl['Id']}-{rtype}", region,
+                         {"WebACLArn": acl["ARN"], "ResourceType": rtype, "ResourceArns": arns})
+            if self.r.random() < 0.4:
+                self._web_acl(acct, region, "REGIONAL", f"{acct.code}-{region}-unattached")
+        dists = [item for _i, _r, item in items("CloudFront")]
+        if dists:
+            acl = self._web_acl(acct, "global", "CLOUDFRONT", f"{acct.code}-edge")
+            for dist in self.r.sample(dists, self.r.randint(1, len(dists))):
+                dist["WebACLId"] = acl["ARN"]
+
+    def emit_shield(self, acct: Account) -> None:
+        """Shield Advanced on prod accounts only, by LB ARN, EIP, and distribution."""
+        if acct.env != "prod":
+            return
+        acct.add("ShieldSubscription", acct.id, "global", {
+            "StartTime": "2025-01-01T00:00:00+00:00", "EndTime": "2026-01-01T00:00:00+00:00",
+            "TimeCommitmentInSeconds": 31536000,
+            "AutoRenew": "ENABLED", "ProactiveEngagementStatus": "ENABLED",
+            "SubscriptionArn": f"arn:aws:shield::{acct.id}:subscription/{self.g.hex(16)}",
+        })
+        arns: list[tuple[str, str]] = []
+        for rtype, _i, _region, item in list(acct.items):
+            if rtype == "LoadBalancer" and self.r.random() < 0.4:
+                allocation = next((a["AllocationId"] for z in item["AvailabilityZones"]
+                                   for a in z["LoadBalancerAddresses"]), None)
+                if allocation:
+                    region = item["LoadBalancerArn"].split(":")[3]
+                    arns.append((f"{item['LoadBalancerName']}-eip",
+                                 f"arn:aws:ec2:{region}:{acct.id}:eip-allocation/{allocation}"))
+                else:
+                    arns.append((item["LoadBalancerName"], item["LoadBalancerArn"]))
+            elif rtype == "CloudFront" and self.r.random() < 0.5:
+                arns.append((item["Id"], item["ARN"]))
+        for name, arn in arns:
+            pid = str(uuid.UUID(self.g.hex(32)))
+            acct.add("ShieldProtection", pid, "global", {
+                "Id": pid, "Name": name, "ResourceArn": arn, "HealthCheckIds": [],
+                "ProtectionArn": f"arn:aws:shield::{acct.id}:protection/{pid}",
+                "ApplicationLayerAutomaticResponseConfiguration": {
+                    "Status": self.r.choice(["ENABLED", "DISABLED"]), "Action": {"Count": {}}},
+            })
+
+    def emit_api_gateways(self, acct: Account) -> None:
+        prod = acct.env == "prod"
+        count = self.r.randint(1, 4) if prod else self.r.randint(0, 1)
+        for n in range(count):
+            region = self.r.choice(acct.regions)
+            svc = self.r.choice(SERVICES)
+            api_id = self.g.alnum(10)
+            if self.r.random() < 0.6:
+                root = self.g.alnum(10)
+                acct.add("ApiGateway", api_id, region, {
+                    "id": api_id, "name": f"{acct.code}-{acct.env}-{svc}-api", "description": f"{svc} REST API",
+                    "createdDate": self.g.time(), "apiKeySource": "HEADER",
+                    "endpointConfiguration": {"types": [self.r.choice(["REGIONAL", "EDGE"])]},
+                    "disableExecuteApiEndpoint": False, "rootResourceId": root,
+                })
+                acct.add("ApiGatewayResource", f"{api_id}-{root}", region,
+                         {"id": root, "path": "/", "restApiId": api_id})
+                for part in self.r.sample(["items", "users", "status", "orders", "health", "events"], self.r.randint(1, 4)):
+                    rid = self.g.alnum(6)
+                    methods = {m: {} for m in self.r.sample(["GET", "POST", "PUT", "DELETE"], self.r.randint(1, 3))}
+                    acct.add("ApiGatewayResource", f"{api_id}-{rid}", region, {
+                        "id": rid, "parentId": root, "pathPart": part, "path": f"/{part}",
+                        "resourceMethods": methods, "restApiId": api_id,
+                    })
+                for stage in (["v1", "prod"] if prod else ["v1"]):
+                    acct.add("ApiGatewayStage", f"{api_id}-{stage}", region, {
+                        "deploymentId": self.g.alnum(6), "stageName": stage, "cacheClusterEnabled": False,
+                        "cacheClusterStatus": "NOT_AVAILABLE", "methodSettings": {}, "tracingEnabled": False,
+                        "createdDate": self.g.time(), "lastUpdatedDate": self.g.time(), "restApiId": api_id,
+                    })
+            else:
+                acct.add("ApiGateway", api_id, region, {
+                    "ApiEndpoint": f"https://{api_id}.execute-api.{region}.amazonaws.com", "ApiId": api_id,
+                    "ApiKeySelectionExpression": "$request.header.x-api-key", "CreatedDate": self.g.time(),
+                    "DisableExecuteApiEndpoint": False, "Name": f"{acct.code}-{acct.env}-{svc}-http",
+                    "ProtocolType": "HTTP", "RouteSelectionExpression": "$request.method $request.path", "Tags": {},
+                })
+                for path in self.r.sample(["/items", "/webhook", "/status", "/events"], self.r.randint(1, 3)):
+                    rid = self.g.alnum(7)
+                    acct.add("ApiGatewayRoute", f"{api_id}-{rid}", region, {
+                        "ApiKeyRequired": False, "AuthorizationType": "NONE", "RouteId": rid,
+                        "RouteKey": f"{self.r.choice(['GET', 'POST', 'ANY'])} {path}",
+                        "Target": f"integrations/{self.g.alnum(7)}", "ApiId": api_id,
+                    })
+                acct.add("ApiGatewayHttpStage", f"{api_id}-$default", region, {
+                    "AutoDeploy": True, "CreatedDate": self.g.time(), "DefaultRouteSettings": {"DetailedMetricsEnabled": False},
+                    "DeploymentId": self.g.alnum(6), "LastUpdatedDate": self.g.time(), "RouteSettings": {},
+                    "StageName": "$default", "StageVariables": {}, "Tags": {}, "ApiId": api_id,
+                })
+
+    # -- account without a transit gateway --------------------------------
+    @contextmanager
+    def _own_stream(self, salt: str):
+        """A separate random stream, so adding this account leaves the others as they were."""
+        saved = self.g.r
+        self.g.r = self.r = random.Random(f"{salt}-{self.seed}")
+        try:
+            yield
+        finally:
+            self.g.r = self.r = saved
+
+    def build_vpc_only(self) -> None:
+        with self._own_stream("vpc-only"):
+            self._build_vpc_only()
+
+    def _build_vpc_only(self) -> None:
+        acct = Account(f"{ID_PREFIX}0000301", f"{self.prefix}-solo-prod", "prod", "none", "solo")
+        acct.block = self._block("none")
+        acct.regions = ["eu-central-1", "eu-west-1"]
+        self.accounts.append(acct)
+        app = self.new_vpc(acct, "eu-central-1", "app", azs=3, public=True, data_azs=2, nat_per_az=True)
+        srv = self.new_vpc(acct, "eu-central-1", "srv", azs=2, public=False, data_azs=2, nat_per_az=False)
+        batch = self.new_vpc(acct, "eu-central-1", "batch", azs=2, public=True, data_azs=0, nat_per_az=False)
+        web = self.new_vpc(acct, "eu-west-1", "web", azs=2, public=True, data_azs=0, nat_per_az=False)
+        # Peerings stay inside one region: a dump keeps one file per peering id,
+        # so an inter-region peering of one account would reach only one side.
+        for a, b in ((app, srv), (app, batch)):
+            pcx = self.g.aws_id("pcx")
+            a.peer_routes.append((b.cidr, pcx))
+            b.peer_routes.append((a.cidr, pcx))
+            acct.add("VpcPeeringConnection", pcx, a.region, {
+                "AccepterVpcInfo": self._pcx_side(b), "RequesterVpcInfo": self._pcx_side(a),
+                "Status": {"Code": "active", "Message": "Active"},
+                "Tags": tags(Name=f"{a.name} to {b.name}"), "VpcPeeringConnectionId": pcx,
+            })
+        # A VPN gateway attached to the app VPC, with no transit gateway: each
+        # subnet route table of that VPC propagates it (PropagatingVgws), so the
+        # on-premises ranges show up there as EnableVgwRoutePropagation routes.
+        app.vgw = self.g.aws_id("vgw")
+        on_prem = iter(ipaddress.ip_network("192.168.200.0/21").subnets(new_prefix=24))
+        for site, bgp in (("office-munich", False), ("dc-zurich", True)):
+            cidrs = [str(next(on_prem)) for _ in range(2)]
+            vpn, item = self._customer_vpn(acct, app.region, site, cidrs, "192.0.2.0/24", bgp=bgp)
+            item["VpnGatewayId"] = app.vgw
+            app.vgw_cidrs.extend(cidrs)
+            acct.add("VpnConnection", vpn, app.region, item)
+        acct.add("VpnGateway", app.vgw, app.region, {
+            "State": "available", "Type": "ipsec.1",
+            "VpcAttachments": [{"State": "attached", "VpcId": app.id}],
+            "VpnGatewayId": app.vgw, "AmazonSideAsn": 64512,
+            "Tags": tags(Name=f"{app.name}-vgw", Owner="Platform"),
+        })
+        acct.add("Account", acct.id, "global", {"name": acct.name})
+        self.emit_azs(acct)
+        for vpc in acct.vpcs:
+            self.emit_vpc(vpc)
+        self._vpc_only_edge(acct, app, srv, web)
+
+    def _load_balancer(self, acct: Account, vpc: Vpc, svc: str, kind: str, internet: bool) -> dict[str, Any]:
+        region = vpc.region
+        short = "alb" if kind == "application" else "nlb"
+        name = f"{acct.code}-{acct.env}-{svc}-{short}"
+        lb_hash = self.g.hex(16)
+        arn = (f"arn:aws:elasticloadbalancing:{region}:{acct.id}:loadbalancer/"
+               f"{'app' if kind == 'application' else 'net'}/{name}/{lb_hash}")
+        if kind == "network":
+            dns = f"{name}-{lb_hash}.elb.{region}.amazonaws.com"
+        else:
+            dns = f"{'' if internet else 'internal-'}{name}-{self.r.randint(10**9, 10**10 - 1)}.{region}.elb.amazonaws.com"
+        item: dict[str, Any] = {
+            "LoadBalancerArn": arn, "DNSName": dns,
+            "CanonicalHostedZoneId": (ALB_ZONE if kind == "application" else NLB_ZONE)[region],
+            "CreatedTime": self.g.time(), "LoadBalancerName": name,
+            "Scheme": "internet-facing" if internet else "internal", "VpcId": vpc.id,
+            "State": {"Code": "active"}, "Type": kind, "IpAddressType": "ipv4",
+            "AvailabilityZones": [{"ZoneName": sn.az, "SubnetId": sn.id, "LoadBalancerAddresses": []}
+                                  for sn in vpc.tier("public" if internet else "private")],
+        }
+        if kind == "application":
+            item["SecurityGroups"] = [self.g.aws_id("sg")]
+        acct.add("LoadBalancer", arn, region, item)
+        return item
+
+    def _rest_api(self, acct: Account, region: str, name: str, endpoint: dict[str, Any],
+                  parts: list[str], integration: dict[str, Any] | None) -> tuple[str, str]:
+        api_id, root = self.g.alnum(10), self.g.alnum(10)
+        acct.add("ApiGateway", api_id, region, {
+            "id": api_id, "name": name, "description": f"{name} REST API", "createdDate": self.g.time(),
+            "apiKeySource": "HEADER", "endpointConfiguration": endpoint,
+            "disableExecuteApiEndpoint": False, "rootResourceId": root,
+        })
+        acct.add("ApiGatewayResource", f"{api_id}-{root}", region, {"id": root, "path": "/", "restApiId": api_id})
+        for part in parts:
+            rid = self.g.alnum(6)
+            methods: dict[str, Any] = {m: {} for m in ("GET", "POST")}
+            if integration:
+                for method in methods.values():
+                    method["methodIntegration"] = dict(integration)
+            acct.add("ApiGatewayResource", f"{api_id}-{rid}", region, {
+                "id": rid, "parentId": root, "pathPart": part, "path": f"/{part}",
+                "resourceMethods": methods, "restApiId": api_id,
+            })
+        acct.add("ApiGatewayStage", f"{api_id}-v1", region, {
+            "deploymentId": self.g.alnum(6), "stageName": "v1", "cacheClusterEnabled": False,
+            "cacheClusterStatus": "NOT_AVAILABLE", "methodSettings": {}, "tracingEnabled": False,
+            "createdDate": self.g.time(), "lastUpdatedDate": self.g.time(), "restApiId": api_id,
+        })
+        return api_id, f"arn:aws:apigateway:{region}::/restapis/{api_id}/stages/v1"
+
+    def _vpc_only_edge(self, acct: Account, app: Vpc, srv: Vpc, web: Vpc) -> None:
+        """One of each ingress kind, all wired, so every lit rule has something to light."""
+        euc1, euw1 = app.region, web.region
+        alb = self._load_balancer(acct, app, "web", "application", internet=True)
+        nlb = self._load_balancer(acct, app, "orders", "network", internet=False)
+        west = self._load_balancer(acct, web, "portal", "application", internet=True)
+
+        # A regional REST API behind a VPC link to the internal NLB.
+        link = self.g.alnum(6)
+        acct.add("ApiGatewayVpcLink", link, euc1, {
+            "id": link, "name": f"{nlb['LoadBalancerName']}-link", "status": "AVAILABLE",
+            "targetArns": [nlb["LoadBalancerArn"]],
+        })
+        _orders, orders_stage = self._rest_api(
+            acct, euc1, f"{acct.code}-{acct.env}-orders-api", {"types": ["REGIONAL"]}, ["orders", "status"],
+            {"type": "HTTP_PROXY", "httpMethod": "ANY", "connectionType": "VPC_LINK",
+             "connectionId": link, "uri": f"http://{nlb['DNSName']}/"},
+        )
+        # A private REST API, reached from the srv VPC through an interface endpoint.
+        vpce = self.g.aws_id("vpce")
+        acct.add("VpcEndpoint", vpce, euc1, {
+            "VpcEndpointId": vpce, "VpcId": srv.id, "VpcEndpointType": "Interface",
+            "ServiceName": f"com.amazonaws.{euc1}.execute-api",
+        })
+        _internal, internal_stage = self._rest_api(
+            acct, euc1, f"{acct.code}-{acct.env}-internal-api",
+            {"types": ["PRIVATE"], "vpcEndpointIds": [vpce]}, ["items"], None,
+        )
+        # An HTTP API whose route goes to the public ALB's listener.
+        http_id = self.g.alnum(10)
+        acct.add("ApiGateway", http_id, euc1, {
+            "ApiEndpoint": f"https://{http_id}.execute-api.{euc1}.amazonaws.com", "ApiId": http_id,
+            "ApiKeySelectionExpression": "$request.header.x-api-key", "CreatedDate": self.g.time(),
+            "DisableExecuteApiEndpoint": False, "Name": f"{acct.code}-{acct.env}-webhook-http",
+            "ProtocolType": "HTTP", "RouteSelectionExpression": "$request.method $request.path", "Tags": {},
+        })
+        iid = self.g.alnum(7)
+        acct.add("ApiGatewayRoute", f"{http_id}-{self.g.alnum(7)}", euc1, {
+            "ApiKeyRequired": False, "AuthorizationType": "NONE", "RouteId": self.g.alnum(7),
+            "RouteKey": "POST /webhook", "Target": f"integrations/{iid}", "ApiId": http_id,
+        })
+        acct.add("ApiGatewayIntegration", f"{http_id}-{iid}", euc1, {
+            "IntegrationId": iid, "IntegrationType": "HTTP_PROXY", "ConnectionType": "VPC_LINK",
+            "ConnectionId": self.g.alnum(6), "IntegrationMethod": "ANY",
+            "IntegrationUri": alb["LoadBalancerArn"].replace(":loadbalancer/", ":listener/") + f"/{self.g.hex(16)}",
+            "PayloadFormatVersion": "1.0", "ApiId": http_id,
+        })
+        acct.add("ApiGatewayHttpStage", f"{http_id}-$default", euc1, {
+            "AutoDeploy": True, "CreatedDate": self.g.time(), "DefaultRouteSettings": {"DetailedMetricsEnabled": False},
+            "DeploymentId": self.g.alnum(6), "LastUpdatedDate": self.g.time(), "RouteSettings": {},
+            "StageName": "$default", "StageVariables": {}, "Tags": {}, "ApiId": http_id,
+        })
+
+        # WAF Regional: one ACL per region, on the public ALBs and the REST stages.
+        for region, albs, stages in ((euc1, [alb], [orders_stage, internal_stage]), (euw1, [west], [])):
+            acl = self._web_acl(acct, region, "REGIONAL", f"{acct.code}-{region}-web")
+            for rtype, arns in (("APPLICATION_LOAD_BALANCER", [a["LoadBalancerArn"] for a in albs]),
+                                ("API_GATEWAY", stages)):
+                acct.add("WafWebAclResources", f"{acl['Id']}-{rtype}", region,
+                         {"WebACLArn": acl["ARN"], "ResourceType": rtype, "ResourceArns": arns})
+
+        # CloudFront: one distribution in front of the public ALB, one on S3 only.
+        global_acl = self._web_acl(acct, "global", "CLOUDFRONT", f"{acct.code}-edge")
+        dists = []
+        for svc, lb in (("web", alb), ("docs", None)):
+            dist = "E" + self.g.alnum(13, upper=True)
+            bucket = f"{self.prefix}-{acct.code}-{acct.env}-{svc}"
+            origins = [{
+                "Id": f"s3-{bucket}", "DomainName": f"{bucket}.s3.{euc1}.amazonaws.com", "OriginPath": "",
+                "CustomHeaders": {"Quantity": 0}, "S3OriginConfig": {"OriginAccessIdentity": ""},
+                "ConnectionAttempts": 3, "ConnectionTimeout": 10, "OriginShield": {"Enabled": False},
+            }]
+            behaviors = []
+            if lb:
+                origins.append({
+                    "Id": f"lb-{lb['LoadBalancerName']}", "DomainName": lb["DNSName"], "OriginPath": "",
+                    "CustomHeaders": {"Quantity": 0}, "ConnectionAttempts": 3, "ConnectionTimeout": 10,
+                    "CustomOriginConfig": {"HTTPPort": 80, "HTTPSPort": 443, "OriginProtocolPolicy": "https-only"},
+                    "OriginShield": {"Enabled": False},
+                })
+                behaviors.append({"PathPattern": "/api/*", "TargetOriginId": origins[-1]["Id"],
+                                  "ViewerProtocolPolicy": "https-only"})
+            item = {
+                "Id": dist, "ARN": f"arn:aws:cloudfront::{acct.id}:distribution/{dist}", "Status": "Deployed",
+                "LastModifiedTime": self.g.time(), "DomainName": f"d{self.g.alnum(13)}.cloudfront.net",
+                "Aliases": {"Quantity": 1, "Items": [f"{svc}.{acct.code}-{acct.env}.example.com"]},
+                "Origins": {"Quantity": len(origins), "Items": origins}, "OriginGroups": {"Quantity": 0},
+                "DefaultCacheBehavior": {"TargetOriginId": origins[0]["Id"], "ViewerProtocolPolicy": "redirect-to-https",
+                                         "Compress": True, "CachePolicyId": "658327ea-f89d-4fab-a63d-7e88639e58f6"},
+                "CacheBehaviors": {"Quantity": len(behaviors), "Items": behaviors} if behaviors else {"Quantity": 0},
+                "CustomErrorResponses": {"Quantity": 0},
+                "Comment": f"{svc} distribution for {acct.code} {acct.env}", "PriceClass": "PriceClass_100",
+                "Enabled": True, "HttpVersion": "http2", "IsIPV6Enabled": True, "Staging": False,
+                "ViewerCertificate": {"CloudFrontDefaultCertificate": False, "SSLSupportMethod": "sni-only",
+                                      "MinimumProtocolVersion": "TLSv1.2_2021", "CertificateSource": "acm"},
+                "Restrictions": {"GeoRestriction": {"RestrictionType": "none", "Quantity": 0}},
+                "WebACLId": global_acl["ARN"],
+            }
+            acct.add("CloudFront", dist, "global", item)
+            dists.append(item)
+
+        # Shield Advanced on the public ALB and the first distribution.
+        acct.add("ShieldSubscription", acct.id, "global", {
+            "StartTime": "2025-01-01T00:00:00+00:00", "EndTime": "2026-01-01T00:00:00+00:00",
+            "TimeCommitmentInSeconds": 31536000, "AutoRenew": "ENABLED", "ProactiveEngagementStatus": "ENABLED",
+            "SubscriptionArn": f"arn:aws:shield::{acct.id}:subscription/{self.g.hex(16)}",
+        })
+        for name, arn in ((alb["LoadBalancerName"], alb["LoadBalancerArn"]), (dists[0]["Id"], dists[0]["ARN"])):
+            pid = str(uuid.UUID(self.g.hex(32)))
+            acct.add("ShieldProtection", pid, "global", {
+                "Id": pid, "Name": name, "ResourceArn": arn, "HealthCheckIds": [],
+                "ProtectionArn": f"arn:aws:shield::{acct.id}:protection/{pid}",
+                "ApplicationLayerAutomaticResponseConfiguration": {"Status": "ENABLED", "Action": {"Count": {}}},
+            })
+
+    # -- run -------------------------------------------------------------
+    def build(self) -> None:
+        self.make_accounts()
+        self.make_tgws()
+        self.make_hub_vpcs()
+        self.make_platform_vpcs()
+        self.make_vpc_peerings()
+        self.make_vpn()
+        self.make_tgw_peerings()
+        for acct in self.accounts:
+            acct.add("Account", acct.id, "global", {"name": acct.name})
+            self.emit_azs(acct)
+            for vpc in acct.vpcs:
+                self.emit_vpc(vpc)
+        self.emit_tgws()
+        self.emit_tgw_routing()
+        for acct in self.accounts:
+            if acct.code:
+                public_lbs = self.emit_load_balancers(acct)
+                self.emit_cloudfront(acct, public_lbs)
+                self.emit_api_gateways(acct)
+                self.emit_integrations(acct)
+                self.emit_waf(acct)
+                self.emit_shield(acct)
+        self.build_vpc_only()
+
+
+# ---------------------------------------------------------------------------
+# Checks
+# ---------------------------------------------------------------------------
+def check(builder: Builder) -> list[str]:
+    errors: list[str] = []
+    existing = _existing_vpc_cidrs()
+    all_cidrs = []
+    by_acct: dict[str, dict[str, dict[str, dict]]] = {}
+    for acct in builder.accounts:
+        index: dict[str, dict[str, dict]] = defaultdict(dict)
+        seen: set[tuple[str, str]] = set()
+        for rtype, item_id, _region, item in acct.items:
+            if (rtype, item_id) in seen:
+                errors.append(f"{acct.id}: duplicate {rtype} {item_id}")
+            seen.add((rtype, item_id))
+            index[rtype][item_id] = item
+        by_acct[acct.id] = index
+    for acct in builder.accounts:
+        index = by_acct[acct.id]
+        vpcs, subnets = index["Vpc"], index["Subnet"]
+        for vpc_id, vpc in vpcs.items():
+            net = ipaddress.ip_network(vpc["CidrBlock"])
+            all_cidrs.append(net)
+            if any(net.overlaps(e) for e in existing):
+                errors.append(f"{acct.id}: {vpc_id} overlaps an existing sample VPC")
+        for sid, sn in subnets.items():
+            parent = vpcs.get(sn["VpcId"])
+            if not parent:
+                errors.append(f"{acct.id}: subnet {sid} has no VPC")
+            elif not ipaddress.ip_network(sn["CidrBlock"]).subnet_of(ipaddress.ip_network(parent["CidrBlock"])):
+                errors.append(f"{acct.id}: subnet {sid} outside its VPC")
+        targets = set(index["InternetGateway"]) | set(index["NatGateway"]) | set(index["VpcPeeringConnection"]) \
+            | set(index["TransitGateway"]) | set(index["VpnGateway"]) | {"local"}
+        for rtb_id, rtb in index["RouteTable"].items():
+            if rtb["VpcId"] not in vpcs:
+                errors.append(f"{acct.id}: {rtb_id} has no VPC")
+            for assoc in rtb["Associations"]:
+                if assoc.get("SubnetId") and assoc["SubnetId"] not in subnets:
+                    errors.append(f"{acct.id}: {rtb_id} associates a missing subnet")
+            for route in rtb["Routes"]:
+                target = (route.get("TransitGatewayId") or route.get("NatGatewayId")
+                          or route.get("VpcPeeringConnectionId") or route.get("GatewayId"))
+                if target not in targets:
+                    errors.append(f"{acct.id}: {rtb_id} routes to unknown {target}")
+        for rtype in ("InternetGateway", "NatGateway", "LoadBalancer"):
+            for item_id, item in index[rtype].items():
+                vpc_id = item.get("VpcId") or (item.get("Attachments") or [{}])[0].get("VpcId")
+                if vpc_id not in vpcs:
+                    errors.append(f"{acct.id}: {rtype} {item_id} has no VPC")
+        for att_id, att in index["TransitGatewayAttachment"].items():
+            owner_tgws = by_acct[att["TransitGatewayOwnerId"]]["TransitGateway"]
+            if att["TransitGatewayId"] not in owner_tgws:
+                errors.append(f"{acct.id}: {att_id} on unknown TGW")
+            if att["ResourceType"] == "vpc" and att["ResourceId"] not in by_acct[att["ResourceOwnerId"]]["Vpc"]:
+                errors.append(f"{acct.id}: {att_id} attaches a missing VPC")
+        for vpn_id, vpn in index["VpnConnection"].items():
+            if vpn["CustomerGatewayId"] not in index["CustomerGateway"]:
+                errors.append(f"{acct.id}: {vpn_id} missing CGW")
+            if vpn.get("VpnGatewayId") and vpn["VpnGatewayId"] not in index["VpnGateway"]:
+                errors.append(f"{acct.id}: {vpn_id} missing VGW")
+    for i, a in enumerate(all_cidrs):
+        for b in all_cidrs[i + 1:]:
+            if a.overlaps(b):
+                errors.append(f"overlapping generated VPCs {a} {b}")
+    return errors
+
+
+def _existing_vpc_cidrs() -> list[ipaddress.IPv4Network]:
+    out = []
+    if samples_dir().is_dir():
+        for path in samples_dir().glob("*-Vpc-*.json"):
+            if path.name.startswith(ID_PREFIX):
+                continue
+            cidr = json.loads(path.read_text(encoding="utf-8")).get("CidrBlock")
+            if cidr:
+                out.append(ipaddress.ip_network(cidr))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Output
+# ---------------------------------------------------------------------------
+def write_samples(builder: Builder) -> Counter:
+    for path in samples_dir().glob(f"{ID_PREFIX}*.json"):
+        path.unlink()
+    totals: Counter = Counter()
+    for acct in builder.accounts:
+        sink = SampleSink(acct.id)
+        for rtype, item_id, region, item in acct.items:
+            sink.record(rtype, item_id, region, item)
+            totals[rtype] += 1
+    return totals
+
+
+def accounts_block(builder: Builder) -> str:
+    return "".join(f'- "{a.id}"\n' for a in builder.accounts)
+
+
+def write_accounts(builder: Builder) -> None:
+    """Replace the ID_PREFIX ids in the account list, keep the rest."""
+    from collector.accounts import parse_accounts
+
+    path = accounts_file()
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    header = "".join(line + "\n" for line in text.splitlines() if line.startswith("#"))
+    kept = [i for i in parse_accounts(text, str(path)) if not i.startswith(ID_PREFIX)]
+    ids = kept + [a.id for a in builder.accounts]
+    body = "".join(f'- "{i}"\n' for i in ids)
+    path.write_text(header + body, encoding="utf-8")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--prefix", default="example", help="account name prefix (default: example)")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--write-accounts", action="store_true",
+                        help=f"replace the {ID_PREFIX}* ids in accounts.yaml (otherwise print them)")
+    args = parser.parse_args()
+
+    builder = Builder(args.prefix, args.seed)
+    builder.build()
+    errors = check(builder)
+    if errors:
+        for err in errors[:50]:
+            print("ERROR", err, file=sys.stderr)
+        raise SystemExit(f"{len(errors)} consistency error(s); nothing written")
+    totals = write_samples(builder)
+    print(f"Wrote {sum(totals.values())} files for {len(builder.accounts)} accounts under {samples_dir()}")
+    for rtype, count in sorted(totals.items()):
+        print(f"  {rtype:40} {count}")
+    if args.write_accounts:
+        write_accounts(builder)
+        print(f"Updated {accounts_file()}")
+    else:
+        print(accounts_block(builder))
+
+
+if __name__ == "__main__":
+    main()

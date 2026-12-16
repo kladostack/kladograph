@@ -1,0 +1,8 @@
+# Account ids the collector reads. Copy to deploy/config/accounts.yaml
+# (Docker Compose), or list them under `accounts` in the Helm values.
+#
+# Local mode opens each account with the matching profile in ~/.aws/config.
+# Server mode assumes AWS_ROLE_NAME (Helm: aws.roleName) in each account.
+- "111111111111"
+- "222222222222"
+- "333333333333"

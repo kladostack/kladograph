@@ -1,0 +1,282 @@
+# Values for Kladograph. The table in the chart README and in
+# doc/install/helm/README.md is generated from the "# --" comments in this file.
+
+# -- Where the collector gets AWS credentials. With `server`, the service
+# account's IAM role assumes `aws.roleName` in every listed account, through
+# EKS IRSA or Pod Identity. With `local`, the collector reads the AWS config
+# folder mounted from the node, as set in `localAws`. Use `local` for a
+# cluster on your own machine.
+deployMode: server
+
+image:
+  backend:
+    # -- Backend image, for the collector and the API. Point it at your
+    # registry proxy or mirror if you use one.
+    repository: ghcr.io/kladostack/kladograph-backend
+    # -- Backend image tag. Leave it empty to run the image of this chart's own
+    # release, which the backend and the map share.
+    # @default -- the chart's `appVersion`
+    tag: ""
+    # -- Backend image pull policy.
+    pullPolicy: IfNotPresent
+  frontend:
+    # -- Map image, served by nginx.
+    repository: ghcr.io/kladostack/kladograph-frontend
+    # -- Map image tag. Leave it empty to run the image of this chart's own
+    # release, which the backend and the map share.
+    # @default -- the chart's `appVersion`
+    tag: ""
+    # -- Map image pull policy.
+    pullPolicy: IfNotPresent
+
+# -- Optional. Names of existing docker-registry secrets in the release
+# namespace. Every pod uses them, the bundled Memgraph included. They are needed
+# for a private registry or a proxy that asks for a login. An entry is a name
+# such as `- ghcr-pull`, or a map such as `- name: ghcr-pull`.
+imagePullSecrets: []
+
+aws:
+  # -- Regions to collect, in every account.
+  regions:
+    - eu-central-1
+  # -- Server mode. The read-only role assumed in every listed account.
+  # Create it with this name in each account, with the policies in
+  # `deploy/iam/`, or name an existing role that already has those
+  # permissions.
+  roleName: NetworkMapReadOnly
+  # -- Local mode with no `accounts`. The profile whose account is collected.
+  # Empty means the default profile.
+  profile: ""
+  # -- Local mode. Seconds a cycle waits for an SSO sign-in started from the
+  # map before it collects the other accounts. `0` turns the sign-in from the
+  # map off.
+  ssoLoginWaitSeconds: 600
+
+# -- Account ids to collect, as quoted 12-digit strings such as
+# `- "111111111111"`. The chart puts them in a ConfigMap mounted into the
+# collector. Required in server mode, unless `existingAccountsConfigMap` is
+# set.
+accounts: []
+# -- Name of your own ConfigMap with the account list, instead of
+# `accounts`. Its key `accounts.yaml` holds a YAML list of quoted ids.
+existingAccountsConfigMap: ""
+
+collector:
+  # -- Seconds between collections. The first collection runs at start.
+  # `0` means manual, so the collector waits for **Collect now** in the map.
+  # With an interval set, the map's toolbar can still switch to manual.
+  intervalSeconds: 10800
+  # -- Collector container resources.
+  resources: {}
+  # -- Extra environment variables for the collector, as a list of `name`
+  # and `value` maps.
+  extraEnv: []
+  # -- Collector node selector.
+  nodeSelector: {}
+  # -- Collector tolerations.
+  tolerations: []
+  # -- Collector affinity.
+  affinity: {}
+
+localAws:
+  # -- Local mode. The path of your AWS config folder as the node sees it,
+  # the folder that holds `config`, `credentials`, and `sso/cache`. It is
+  # mounted read only. Required in local mode.
+  hostPath: ""
+  # -- Local mode. The user id the collector runs as. Use yours, from
+  # `id -u`, so it can read the folder.
+  runAsUser: 1000
+  # -- Local mode. The group id the collector runs as. Use yours, from
+  # `id -g`.
+  runAsGroup: 1000
+  ssoCache:
+    persistence:
+      # -- Local mode. Keep the collector's own SSO token cache on a volume,
+      # so sign-ins from the map survive a pod restart. Without it the
+      # collector asks for a sign-in again after a restart.
+      enabled: false
+      # -- Use an existing PersistentVolumeClaim for the SSO cache.
+      existingClaim: ""
+      # -- Storage class of the SSO cache volume.
+      # @default -- the cluster default
+      storageClass: ""
+      # -- Size of the SSO cache volume.
+      size: 16Mi
+
+serviceAccount:
+  # -- Create the service account the collector runs as. Only the collector
+  # pod gets its token.
+  create: true
+  # -- Service account name.
+  # @default -- the release full name
+  name: ""
+  # -- Service account annotations. For EKS IRSA, set
+  # `eks.amazonaws.com/role-arn` to the collector role's ARN. EKS Pod
+  # Identity needs no annotation, so associate the service account instead.
+  annotations: {}
+  # -- Service account labels.
+  labels: {}
+
+# -- Annotations for every pod.
+podAnnotations: {}
+# -- Labels for every pod.
+podLabels: {}
+
+memgraph:
+  # -- Bolt URI of your Memgraph. Ignored while `memgraph.deploy` is true.
+  uri: bolt://memgraph:7687
+  # -- Secret with the Memgraph username and password. Empty for no
+  # authentication.
+  existingSecret: ""
+  # -- Key of the username in `existingSecret`.
+  usernameKey: username
+  # -- Key of the password in `existingSecret`.
+  passwordKey: password
+  # -- Seconds a single database query may take. `0` uses the server limit.
+  queryTimeoutSeconds: 300
+  # -- Run the bundled Memgraph, a single Memgraph pod in the release. When
+  # it is false, the chart connects to the external Memgraph at
+  # `memgraph.uri`.
+  deploy: false
+  # -- Image of the bundled Memgraph.
+  image: docker.io/memgraph/memgraph:3.13.2
+  networkPolicy:
+    # -- Let only the API and the collector reach the bundled Memgraph. It
+    # takes effect where the cluster's network plugin enforces
+    # NetworkPolicies.
+    enabled: true
+  persistence:
+    # -- Keep the bundled Memgraph's data on a volume. Without it, the map's
+    # settings are lost when the pod restarts.
+    enabled: false
+    # -- Storage class of the bundled Memgraph volume.
+    # @default -- the cluster default
+    storageClass: ""
+    # -- Size of the bundled Memgraph volume.
+    size: 5Gi
+
+api:
+  # -- API replicas.
+  replicas: 1
+  # -- (bool) Allow settings changes such as filters, IP pools, and reservations.
+  # With `false`, every `/api/settings/` path answers 403 and the settings
+  # open read only. Set `true` when your ingress or another proxy already
+  # restricts `/api/settings/`. The chart treats the map as exposed while
+  # `ingress.enabled` is on, `extraObjects` is not empty, or
+  # `frontend.service.type` is not `ClusterIP`.
+  # @default -- `false` while the map may be exposed without oauth2-proxy, else `true`
+  settingsWrites: null
+  # -- API container resources.
+  resources: {}
+  # -- API node selector.
+  nodeSelector: {}
+  # -- API tolerations.
+  tolerations: []
+  # -- API affinity.
+  affinity: {}
+
+frontend:
+  # -- Map replicas.
+  replicas: 1
+  # -- Map container resources.
+  resources: {}
+  service:
+    # -- Map service type.
+    type: ClusterIP
+    # -- Map service port.
+    port: 80
+  # -- Map node selector.
+  nodeSelector: {}
+  # -- Map tolerations.
+  tolerations: []
+  # -- Map affinity.
+  affinity: {}
+
+ingress:
+  # -- Expose the map through an Ingress. Settings are changed under
+  # `/api/settings/`, so restrict that path here or at an auth proxy.
+  enabled: false
+  # -- Ingress class.
+  className: ""
+  # -- Ingress annotations.
+  annotations: {}
+  # -- Ingress hosts and paths.
+  hosts:
+    - host: kladograph.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  # -- Ingress TLS settings.
+  tls: []
+
+# -- Your own Kubernetes manifests, installed with the release. Each entry is
+# a map or a YAML string, rendered as a template, so it can use
+# `{{ .Release.Name }}` and the chart's helpers such as `kladograph.fullname`. Use it
+# for an Istio Gateway and VirtualService instead of `ingress`, a
+# NetworkPolicy, or a secret from your secret operator.
+extraObjects: []
+
+# Login, off by default. Dex is an OpenID Connect provider in front of your
+# identity system, such as Keycloak, Okta, or Microsoft Entra ID. oauth2-proxy
+# sits in front of the map and the API, sends users to Dex, and passes only
+# logged-in requests. Enable both, or only oauth2-proxy pointed at a Dex or
+# another OpenID Connect provider you already run. See doc/install/authentication.md.
+dex:
+  # -- Run Dex with the release.
+  enabled: false
+  config:
+    # -- Dex's public URL. Browsers and oauth2-proxy both reach it there, so
+    # expose it with `dex.ingress` or your own route.
+    issuer: https://dex.example.com
+    storage:
+      # -- Where Dex keeps its state. `kubernetes` stores it as custom
+      # resources in the cluster.
+      type: kubernetes
+      config:
+        # -- Use the pod's own service account to reach the cluster.
+        inCluster: true
+    oauth2:
+      # -- Do not ask users to approve the map's access after they log in.
+      skipApprovalScreen: true
+    # -- The OAuth client that oauth2-proxy uses. Its secret is read from
+    # `OAUTH2_PROXY_CLIENT_SECRET`, set in `dex.envVars`. Keep the redirect
+    # URI on the map's own host.
+    staticClients:
+      - id: kladograph
+        name: kladograph
+        secretEnv: OAUTH2_PROXY_CLIENT_SECRET
+        redirectURIs:
+          - https://kladograph.example.com/oauth2/callback
+    # -- Your identity system. The authentication guide has examples for
+    # Keycloak, Okta, Microsoft Entra ID, and GitHub.
+    connectors: []
+  # -- Environment variables for Dex. The client secret comes from the same
+  # secret oauth2-proxy reads.
+  envVars:
+    - name: OAUTH2_PROXY_CLIENT_SECRET
+      valueFrom:
+        secretKeyRef:
+          name: kladograph-oauth2-proxy
+          key: client-secret
+
+oauth2-proxy:
+  # -- Run oauth2-proxy with the release. The chart's ingress then sends every
+  # request through it.
+  enabled: false
+  config:
+    # -- Existing secret with the keys `client-id`, `client-secret`, and
+    # `cookie-secret`.
+    existingSecret: kladograph-oauth2-proxy
+    # -- oauth2-proxy settings. Set the issuer to your Dex, and the upstream to
+    # the map's Service, which is `kladograph` on port 80 for a release of
+    # that name.
+    configFile: |-
+      provider = "oidc"
+      oidc_issuer_url = "https://dex.example.com"
+      redirect_url = "https://kladograph.example.com/oauth2/callback"
+      upstreams = [ "http://kladograph:80" ]
+      email_domains = [ "*" ]
+      scope = "openid email profile groups"
+      cookie_secure = true
+      reverse_proxy = true
+      skip_provider_button = true

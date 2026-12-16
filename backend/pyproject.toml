@@ -1,0 +1,42 @@
+[project]
+name = "kladograph-backend"
+version = "1.6.0"
+description = "Collector and API of Kladograph, a live map of cloud network topology"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = [
+    "boto3==1.34.144",
+    "neo4j==5.23.0",
+    "fastapi==0.111.1",
+    "uvicorn[standard]==0.30.3",
+    "pydantic==2.8.2",
+    "pydantic-settings==2.3.4",
+    "sse-starlette==2.1.2",
+    "pyyaml==6.0.3",
+]
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = [
+    "pytest==8.3.5",
+    "pytest-cov==7.1.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+# Integration tests need a throwaway Memgraph: `uv run pytest -m integration`.
+addopts = "-m 'not integration'"
+markers = ["integration: needs a real Memgraph at INTEGRATION_MEMGRAPH_URI"]
+
+[tool.coverage.run]
+source = ["api", "collector", "common"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 75

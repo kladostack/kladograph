@@ -1,0 +1,104 @@
+<img src="frontend/public/logo.svg" alt="The Kladograph logo, a network graph shaped like a branching tree" width="96">
+
+# Kladograph
+
+A live, browser-based map of your cloud network, on AWS today. A collector reads the
+network resources of all your AWS accounts, writes them into a graph
+database, and a web map draws it. It covers Transit Gateways and their Route
+Tables, VPCs, subnets, gateways, peerings, VPN, Load Balancers, API Gateways,
+CloudFront, WAF, and Shield. It only reads from AWS.
+
+![The Kladograph overview, with every account and Transit Gateway on one map](doc/user-guide/images/overview.png)
+
+- **Every account on one map**, with shared Transit Gateways linked to their
+  owner, and the routes between them.
+- **Drill down** from all Transit Gateways to one account's Route Tables,
+  VPCs, and subnets, with egress and ingress traffic per Route Table.
+- **Account tree and IPAM.** See the address space per account, the
+  overlaps, and the free blocks.
+- **Live.** The map updates when a collection finishes, and tells you which
+  accounts it could not read and how to fix them, including signing in to
+  AWS from the map.
+- **Read only and safe.** The collector makes describe and list calls only.
+  Keys, tokens, and rule contents are never stored.
+
+AWS is the only cloud collected today. The database, the API, and the map are
+cloud-neutral, so a future cloud provider would only need its own collector.
+
+## Quick start
+
+Select the installation mode that fits your use case. Each mode needs AWS read
+access set up first, as described in [AWS access](doc/install/aws-access.md).
+
+Each mode installs the latest release by default and collects the default
+region, `eu-central-1`. You can change it to your own list of regions, as shown
+in [Install](doc/install/README.md#quick-start).
+
+**Server mode on Amazon EKS.** In this mode you install the service centrally,
+and your teams share it.
+
+The collector needs an IAM role that can read every account. If you already
+have an IAM role with the right cross-account permissions, set that role in the
+Helm chart. Otherwise, create the role first and give it the required read-only
+permissions.
+
+The minimum required permissions are explained in
+[AWS access](doc/install/aws-access.md#server-mode).
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/kladostack/kladograph/main/doc/install/helm/examples/server-eks.yaml
+# put your account ids and the collector role's ARN into server-eks.yaml
+helm install kladograph oci://ghcr.io/kladostack/charts/kladograph \
+  --namespace kladograph --create-namespace -f server-eks.yaml
+```
+
+**Local mode on Kubernetes on your machine.** The collector uses your own AWS
+profiles.
+
+```bash
+k3d cluster create kladograph -v "$HOME/.aws:/host/aws@all"
+helm install kladograph oci://ghcr.io/kladostack/charts/kladograph \
+  --namespace kladograph --create-namespace \
+  --set deployMode=local --set localAws.hostPath=/host/aws \
+  --set localAws.runAsUser=$(id -u) --set localAws.runAsGroup=$(id -g) \
+  --set memgraph.deploy=true --set 'accounts={111111111111,222222222222}'
+```
+
+**Local mode with Docker Compose.** The collector uses your own AWS profiles.
+
+```bash
+git clone https://github.com/kladostack/kladograph.git
+cd kladograph
+```
+
+Create `deploy/config/accounts.yaml` with your account ids, one quoted id per
+line:
+
+```yaml
+- "111111111111"
+- "222222222222"
+# add one line per account
+```
+
+Then start it and open `http://localhost:8080`:
+
+```bash
+KLADOGRAPH_UID=$(id -u) KLADOGRAPH_GID=$(id -g) docker compose up -d
+```
+
+See [Install](doc/install/README.md) for a detailed explanation of each
+installation method.
+
+## Documentation
+
+The [documentation](doc/README.md) covers installing, operating, and using the
+map, and contributing to it.
+
+## Contributing
+
+[Contributing](CONTRIBUTING.md) explains how to propose a change. Report a
+security problem privately, as described in the [Security policy](SECURITY.md).
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

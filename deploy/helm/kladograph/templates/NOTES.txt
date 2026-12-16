@@ -1,0 +1,30 @@
+Kladograph ({{ .Values.deployMode }} mode).
+
+Open the map:
+{{- if .Values.ingress.enabled }}
+  {{- range .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}
+  {{- end }}
+{{- else }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "kladograph.fullname" . }} 8080:{{ .Values.frontend.service.port }}
+  then http://localhost:8080
+{{- end }}
+
+{{- if eq (include "kladograph.settingsWrites" .) "false" }}
+
+Settings are read only (api.settingsWrites is false). To allow changes,
+restrict /api/settings/ at your ingress or enable oauth2-proxy, then set
+api.settingsWrites: true.
+{{- end }}
+
+Accounts that could not be collected (a login, a denied role, a shared
+transit gateway whose owner is missing) show as warnings under "Notices" in
+the toolbar, and anything broken as errors.
+{{- if .Values.collector.intervalSeconds }}
+The collector collects every {{ .Values.collector.intervalSeconds }} s. Switch to Manual in the toolbar
+and use Collect now to collect at once.
+{{- else }}
+Collection is manual: use Collect now in the map's toolbar.
+{{- end }}
+Collector log:
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "kladograph.fullname" . }}-collector

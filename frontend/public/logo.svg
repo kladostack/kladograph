@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000" viewBox="0 0 1000 1000" role="img" aria-label="Kladograph: a network graph shaped like a branching banyan tree">
+<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="60" x2="0" y2="940"><stop offset="0" stop-color="#15803D"/><stop offset="0.5" stop-color="#7D8A24"/><stop offset="1" stop-color="#A9561D"/></linearGradient></defs>
+<g fill="none" stroke="url(#g)" stroke-width="44" stroke-linecap="round">
+<path d="M500 148L310 324M500 148L690 324"/>
+<path d="M310 324L150 626M310 324L500 626M690 324L500 626M690 324L850 626"/>
+<path d="M150 626V852M500 626V852M850 626V852"/>
+<path d="M310 324H690M150 626H850"/>
+</g>
+<g fill="url(#g)">
+<circle cx="500" cy="148" r="88"/>
+<circle cx="310" cy="324" r="88"/><circle cx="690" cy="324" r="88"/>
+<circle cx="150" cy="626" r="88"/><circle cx="500" cy="626" r="88"/><circle cx="850" cy="626" r="88"/>
+<circle cx="150" cy="852" r="88"/><circle cx="500" cy="852" r="88"/><circle cx="850" cy="852" r="88"/>
+</g>
+</svg>

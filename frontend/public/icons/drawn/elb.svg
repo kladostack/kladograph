@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img">
+  <title>Load Balancer</title>
+  <desc>A single incoming connection enters a balancer and is spread evenly across three identical targets.</desc>
+  <!-- Client -->
+  <rect x="2" y="28" width="8" height="8" rx="2" fill="#6D28D9" />
+  <!-- Incoming arrow, balancer, outgoing trunk and bus -->
+  <g fill="none" stroke="#6D28D9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10 32H15" />
+    <path d="M11 29.5l3.5 2.5-3.5 2.5" />
+    <path d="M41 32H46M46 14V50M46 14H51M46 32H51M46 50H51" />
+  </g>
+  <rect x="15" y="19" width="26" height="26" rx="7" fill="#6D28D9" />
+  <!-- Fan: one in, three out -->
+  <g fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20 32H25" />
+    <path d="M25 32C29 32 29 25 34 25" />
+    <path d="M25 32H34" />
+    <path d="M25 32C29 32 29 39 34 39" />
+  </g>
+  <g fill="#FFFFFF">
+    <circle cx="34" cy="25" r="1.8" />
+    <circle cx="34" cy="32" r="1.8" />
+    <circle cx="34" cy="39" r="1.8" />
+  </g>
+  <!-- Targets -->
+  <g fill="#6D28D9">
+    <rect x="51" y="9" width="10" height="10" rx="2.5" />
+    <rect x="51" y="27" width="10" height="10" rx="2.5" />
+    <rect x="51" y="45" width="10" height="10" rx="2.5" />
+  </g>
+</svg>
