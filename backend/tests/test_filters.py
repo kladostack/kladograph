@@ -282,8 +282,9 @@ def test_bootstrap_drops_constraints_of_removed_labels(monkeypatch) -> None:
 
 def test_writes_live_under_the_settings_prefix() -> None:
     from api.main import app
+    from tests.routes import served_routes
 
-    routes = {(m, r.path) for r in app.routes for m in getattr(r, "methods", ())}
+    routes = served_routes(app)
     assert ("GET", "/filters") in routes
     assert ("PUT", "/settings/filters/{category_id}") in routes
     assert ("DELETE", "/settings/filters/{category_id}") in routes
@@ -315,10 +316,11 @@ def test_settings_writes_off_refuses_every_settings_path(db, monkeypatch) -> Non
 
     import api.main as main
     from common.config import get_settings
+    from tests.routes import served_routes
 
     monkeypatch.setattr(get_settings(), "allow_settings_writes", False)
     client = TestClient(main.app)
-    settings_paths = [route.path for route in main.app.routes if route.path.startswith("/settings/")]
+    settings_paths = [path for _method, path in served_routes(main.app) if path.startswith("/settings/")]
     assert settings_paths
     assert client.get("/settings/access").status_code == 403
     assert client.put("/settings/filters/c1", json={"name": "Team"}).status_code == 403
