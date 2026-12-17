@@ -39,11 +39,13 @@ When every test passes, three jobs publish.
    release it also commits the bump to `main` and pushes the tag.
 2. `images` builds the backend and frontend images for `linux/amd64` and
    `linux/arm64` from the commit `meta` chose, and pushes them to
-   `ghcr.io/kladostack/`.
+   `ghcr.io/kladostack/`. The last stage of each image is never cached, so
+   every build gets the newest security fixes for its system packages.
 3. `chart` packages the chart with that version as both chart version and
    app version and pushes it to `oci://ghcr.io/kladostack/charts`. The chart's
    image repositories are set to the owner that pushes, so a fork publishes
-   to its own owner. On a release it also creates the GitHub release.
+   to its own owner. On a release it also creates the GitHub release, whose
+   notes end with the commands that check the signatures.
 
 The `images` and `chart` jobs also sign what they push, as described in
 [Signing](#signing).

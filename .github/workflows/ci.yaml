@@ -352,6 +352,8 @@ jobs:
           tags: ${{ steps.docker-meta.outputs.tags }}
           labels: ${{ steps.docker-meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.component }}
+          # Built fresh every time, so each image gets the newest system fixes.
+          no-cache-filters: runtime
           # The cache only speeds builds up: a denied cache write must not fail one.
           cache-to: type=gha,mode=max,scope=${{ matrix.component }},ignore-error=true
       # Signing, here and in the chart job. Keep the `private == false` guard on
@@ -467,12 +469,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.meta.outputs.version }}
+          OWNER: ${{ needs.meta.outputs.owner }}
+          SIGNED: ${{ github.event.repository.private == false }}
         run: |
           # A re-run finds the release and only refreshes its chart file.
           if gh release view "v$VERSION" >/dev/null 2>&1; then
             gh release upload "v$VERSION" dist/*.tgz --clobber
             exit 0
           fi
-          notes=()
-          [ -f "doc/releases/$VERSION.md" ] && notes=(--notes-file "doc/releases/$VERSION.md")
-          gh release create "v$VERSION" dist/*.tgz --verify-tag --title "v$VERSION" "${notes[@]}" --generate-notes
+          notes=$(mktemp)
+          [ -f "doc/releases/$VERSION.md" ] && cat "doc/releases/$VERSION.md" > "$notes"
+          # Signed only in a public repository, as in the steps above.
+          if [ "$SIGNED" = true ]; then
+            cat >> "$notes" <<EOF
+
+          ## Check the signatures
+
+          The images and the chart are signed by the workflow that built them.
+
+          \`\`\`bash
+          for name in kladograph-backend kladograph-frontend charts/kladograph; do
+            gh attestation verify "oci://$REGISTRY/$OWNER/\$name:$VERSION" --owner $OWNER
+          done
+          \`\`\`
+
+          [More ways to check them](https://github.com/$GITHUB_REPOSITORY/blob/v$VERSION/doc/install/README.md#verify-the-images)
+          EOF
+          fi
+          gh release create "v$VERSION" dist/*.tgz --verify-tag --title "v$VERSION" --notes-file "$notes" --generate-notes

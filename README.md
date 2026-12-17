@@ -93,6 +93,20 @@ KLADOGRAPH_UID=$(id -u) KLADOGRAPH_GID=$(id -g) docker compose up -d
 See [Install](doc/install/README.md) for a detailed explanation of each
 installation method.
 
+## Signed images and chart
+
+The images and the Helm chart are signed by the GitHub workflow that builds
+them. To check one, use the [GitHub CLI](https://cli.github.com):
+
+```bash
+gh attestation verify oci://ghcr.io/kladostack/kladograph-backend:latest --owner kladostack
+```
+
+[Verify the images](doc/install/README.md#verify-the-images) has the commands
+for the other image and the chart, and for Cosign. The
+[build records](https://github.com/kladostack/kladograph/attestations) are
+public too.
+
 ## Documentation
 
 The [documentation](doc/README.md) covers installing, operating, and using the
