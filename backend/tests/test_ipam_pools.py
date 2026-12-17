@@ -95,8 +95,9 @@ def test_bootstrap_creates_the_pool_constraint(monkeypatch) -> None:
 
 def test_pool_routes_follow_the_settings_rule() -> None:
     from api.main import app
+    from tests.routes import served_routes
 
-    routes = {(m, r.path) for r in app.routes for m in getattr(r, "methods", ())}
+    routes = served_routes(app)
     assert ("GET", "/ipam/pools") in routes
     assert ("PUT", "/settings/ipam/pools/{pool_id}") in routes
     assert ("DELETE", "/settings/ipam/pools/{pool_id}") in routes
