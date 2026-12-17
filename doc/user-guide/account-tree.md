@@ -4,7 +4,9 @@ The Account tree shows one account at a time, as a tree of its regions, VPCs,
 and Subnets. Use it to read one account's layout quickly, or to find a VPC or
 Subnet by name, id, or address.
 
-<!-- video: tree -->
+https://github.com/user-attachments/assets/f2f16f3b-8631-4b71-be94-b695734892ed
+
+*The Account tree, 25 seconds.*
 
 ![The Account tree](images/account-tree.png)
 

@@ -8,7 +8,9 @@ database, and a web map draws it. It covers Transit Gateways and their Route
 Tables, VPCs, subnets, gateways, peerings, VPN, Load Balancers, API Gateways,
 CloudFront, WAF, and Shield. It only reads from AWS.
 
-![The Kladograph overview, with every account and Transit Gateway on one map](doc/user-guide/images/overview.png)
+https://github.com/user-attachments/assets/8fc11d27-a3c5-4e9c-b214-96298c818ee5
+
+*The account view, 48 seconds. The accounts are sample data.*
 
 - **Every account on one map**, with shared Transit Gateways linked to their
   owner, and the routes between them.

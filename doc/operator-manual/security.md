@@ -35,6 +35,13 @@ works.
   Treat them as internal data. [Review what is collected](review-collected-data.md)
   shows how to read them before anything reaches the map.
 
+## No usage data is sent
+
+Kladograph sends no usage data to anyone. The Memgraph database it installs
+would report usage to its maker by default, so Docker Compose and the Helm
+chart turn that off. If you connect your own Memgraph, its telemetry follows
+your own setting.
+
 ## Signed images and chart
 
 Every published image and chart is signed by the workflow that built it. Check

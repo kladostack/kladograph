@@ -10,7 +10,9 @@ with the traffic between them.
 The overview is a stack of tiers. Each tier holds one kind of object, and
 each account is a card in it.
 
-<!-- video: global -->
+https://github.com/user-attachments/assets/c75f0900-45d6-4f91-86c3-d096a2ee4611
+
+*The overview, 1 minute 15 seconds.*
 
 ![The overview](images/overview.png)
 
@@ -79,7 +81,9 @@ Gateways, VPN Gateways, and Transit Gateways, then the Route Tables of the
 open Transit Gateway, then its VPCs. Each tier is a band, and the account's
 objects are grouped by account and region.
 
-<!-- video: account -->
+https://github.com/user-attachments/assets/8fc11d27-a3c5-4e9c-b214-96298c818ee5
+
+*The account view, 48 seconds.*
 
 ![The account view](images/account-view.png)
 

@@ -23,6 +23,8 @@ x-backend: &backend
 services:
   memgraph:
     image: docker.io/memgraph/memgraph:3.13.2
+    # The image reports usage to Memgraph's maker by default.
+    command: ["--telemetry-enabled=false"]
     ports:
       - "127.0.0.1:7687:7687"
     volumes:

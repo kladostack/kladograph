@@ -196,12 +196,11 @@ secret `RELEASE_TOKEN` when it is set, and with the workflow's own
   set up.
 - **`main` requires pull requests.** `GITHUB_TOKEN` is refused, and `meta`
   fails with a message that names `RELEASE_TOKEN`. Create a token that may
-  push past the rule, and save it as the `RELEASE_TOKEN` secret.
-  - A GitHub App installed on the repository, with **Contents** read and
-    write, added to the bypass list of the branch rule. This is the safer
-    choice.
-  - Or a fine-grained personal access token for this repository only, with
-    **Contents** read and write, from a user on the bypass list.
+  push past the rule, and save it as the `RELEASE_TOKEN` secret. Use a
+  fine-grained personal access token for this repository only, with
+  **Contents** read and write, from a user on the bypass list of the branch
+  rule. Releases fail once it expires, so renew it in time. A GitHub App's
+  token does not work here, because it expires after an hour.
 
 A push made with `GITHUB_TOKEN` starts no workflow. A push made with
 `RELEASE_TOKEN` would, and `[skip ci]` in the commit message stops it.

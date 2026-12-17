@@ -34,6 +34,8 @@ spec:
       containers:
         - name: memgraph
           image: {{ .Values.memgraph.image }}
+          # The image reports usage to Memgraph's maker by default.
+          args: ["--telemetry-enabled=false"]
           ports:
             - name: bolt
               containerPort: 7687
