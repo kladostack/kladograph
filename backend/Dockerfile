@@ -13,7 +13,9 @@ COPY api ./api
 COPY collector ./collector
 COPY common ./common
 
-FROM docker.io/library/python:3.12-slim
+FROM docker.io/library/python:3.12-slim AS runtime
+# Security fixes newer than the base image.
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 RUN useradd --uid 10001 --create-home --home-dir /home/app app \
     && mkdir -p /config /data/sso-cache /home/app/.aws \
     && chown app /config /home/app/.aws \
