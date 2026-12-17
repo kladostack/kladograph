@@ -32,7 +32,7 @@ does not work are in the
 | api.resources | object | `{}` | API container resources. |
 | api.settingsWrites | bool | `false` while the map may be exposed without oauth2-proxy, else `true` | Allow settings changes such as filters, IP pools, and reservations. With `false`, every `/api/settings/` path answers 403 and the settings open read only. Set `true` when your ingress or another proxy already restricts `/api/settings/`. The chart treats the map as exposed while `ingress.enabled` is on, `extraObjects` is not empty, or `frontend.service.type` is not `ClusterIP`. |
 | api.tolerations | list | `[]` | API tolerations. |
-| aws.profile | string | `""` | Local mode with no `accounts`. The profile whose account is collected. Empty means the default profile. |
+| aws.profile | string | `""` | Local mode with no `accounts`. The profile whose account is collected. Empty means the default profile, or every account in your AWS config when there is no default profile. |
 | aws.regions | list | `["eu-central-1"]` | Regions to collect, in every account. |
 | aws.roleName | string | `"NetworkMapReadOnly"` | Server mode. The read-only role assumed in every listed account. Create it with this name in each account, with the policies in `deploy/iam/`, or name an existing role that already has those permissions. |
 | aws.ssoLoginWaitSeconds | int | `600` | Local mode. Seconds a cycle waits for an SSO sign-in started from the map before it collects the other accounts. `0` turns the sign-in from the map off. |

@@ -88,7 +88,7 @@ serviceAccount:
 | `aws.roleName` | The read-only role's name, the same in every account |
 | `serviceAccount.annotations` | For IRSA, `eks.amazonaws.com/role-arn` set to the collector role's ARN |
 | EKS Pod Identity | Leave the annotation out. Associate the role with the service account `kladograph` instead, as in [AWS access](../aws-access.md#set-up-the-roles) |
-| `accounts` | Required in server mode. Optional in local mode. Without it, only the default profile's account is collected |
+| `accounts` | Required in server mode. Optional in local mode |
 
 See the full example in [server-eks.yaml](examples/server-eks.yaml).
 
@@ -116,7 +116,7 @@ localAws:
 |---|---|
 | `localAws.hostPath` | Required. The folder as the node sees it |
 | `localAws.runAsUser`, `localAws.runAsGroup` | Your ids, so the collector can read the folder |
-| `accounts` | Optional. Without it, the default profile's account is collected, or `aws.profile` |
+| `accounts` | Optional. Without it, the account of `aws.profile` or of your default profile is collected. With neither, every account in your AWS config is collected |
 | `aws.ssoLoginWaitSeconds` | How long a cycle waits for a [sign-in from the map](../aws-access.md#sign-in-from-the-map) |
 | `localAws.ssoCache.persistence.enabled` | Keep sign-ins from the map across pod restarts |
 

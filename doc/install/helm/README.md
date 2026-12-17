@@ -88,7 +88,7 @@ serviceAccount:
 | `aws.roleName` | The read-only role's name, the same in every account |
 | `serviceAccount.annotations` | For IRSA, `eks.amazonaws.com/role-arn` set to the collector role's ARN |
 | EKS Pod Identity | Leave the annotation out. Associate the role with the service account `kladograph` instead, as in [AWS access](../aws-access.md#set-up-the-roles) |
-| `accounts` | Required in server mode. Optional in local mode. Without it, only the default profile's account is collected |
+| `accounts` | Required in server mode. Optional in local mode |
 
 See the full example in [server-eks.yaml](examples/server-eks.yaml).
 
@@ -116,7 +116,7 @@ localAws:
 |---|---|
 | `localAws.hostPath` | Required. The folder as the node sees it |
 | `localAws.runAsUser`, `localAws.runAsGroup` | Your ids, so the collector can read the folder |
-| `accounts` | Optional. Without it, the default profile's account is collected, or `aws.profile` |
+| `accounts` | Optional. Without it, the account of `aws.profile` or of your default profile is collected. With neither, every account in your AWS config is collected |
 | `aws.ssoLoginWaitSeconds` | How long a cycle waits for a [sign-in from the map](../aws-access.md#sign-in-from-the-map) |
 | `localAws.ssoCache.persistence.enabled` | Keep sign-ins from the map across pod restarts |
 
@@ -327,7 +327,7 @@ show under **Warnings** in the toolbar, and
 | api.resources | object | `{}` | API container resources. |
 | api.settingsWrites | bool | `false` while the map may be exposed without oauth2-proxy, else `true` | Allow settings changes such as filters, IP pools, and reservations. With `false`, every `/api/settings/` path answers 403 and the settings open read only. Set `true` when your ingress or another proxy already restricts `/api/settings/`. The chart treats the map as exposed while `ingress.enabled` is on, `extraObjects` is not empty, or `frontend.service.type` is not `ClusterIP`. |
 | api.tolerations | list | `[]` | API tolerations. |
-| aws.profile | string | `""` | Local mode with no `accounts`. The profile whose account is collected. Empty means the default profile. |
+| aws.profile | string | `""` | Local mode with no `accounts`. The profile whose account is collected. Empty means the default profile, or every account in your AWS config when there is no default profile. |
 | aws.regions | list | `["eu-central-1"]` | Regions to collect, in every account. |
 | aws.roleName | string | `"NetworkMapReadOnly"` | Server mode. The read-only role assumed in every listed account. Create it with this name in each account, with the policies in `deploy/iam/`, or name an existing role that already has those permissions. |
 | aws.ssoLoginWaitSeconds | int | `600` | Local mode. Seconds a cycle waits for an SSO sign-in started from the map before it collects the other accounts. `0` turns the sign-in from the map off. |

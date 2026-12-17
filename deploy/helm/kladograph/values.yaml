@@ -45,7 +45,8 @@ aws:
   # permissions.
   roleName: NetworkMapReadOnly
   # -- Local mode with no `accounts`. The profile whose account is collected.
-  # Empty means the default profile.
+  # Empty means the default profile, or every account in your AWS config when
+  # there is no default profile.
   profile: ""
   # -- Local mode. Seconds a cycle waits for an SSO sign-in started from the
   # map before it collects the other accounts. `0` turns the sign-in from the

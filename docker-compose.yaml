@@ -10,7 +10,8 @@
 # The collector runs as your user so it can read the mounted ~/.aws (read
 # only; SSO tokens it gets or refreshes stay in the sso-cache volume). Put the
 # account list in deploy/config/accounts.yaml; without one, local mode
-# collects the default profile's account. See doc/install/docker-compose.md.
+# collects the default profile's account, or every account in your AWS config
+# when there is no default profile. See doc/install/docker-compose.md.
 name: kladograph
 
 x-backend: &backend

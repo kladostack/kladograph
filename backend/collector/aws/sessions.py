@@ -61,6 +61,7 @@ _LOGIN_CODES = {
 }
 # ForbiddenException: the SSO user has no access to that role in that account.
 _DENIED_CODES = {"AccessDenied", "AccessDeniedException", "UnauthorizedOperation", "ForbiddenException"}
+_ACCOUNT_ID = re.compile(r"^\d{12}$")
 _ARN_ACCOUNT = re.compile(r"^arn:aws[a-z-]*:iam::(\d{12}):")
 
 
@@ -125,9 +126,30 @@ class LocalSessions:
         self._unmapped: list[str] = []
         self._probed = False
         self._current: AccountSession | None = None
+        self._config_checked = False
+
+    def _list_from_config(self) -> None:
+        """No list, no chosen profile, no default credentials: use every
+        account the config file names. Reads files only, so it can run before
+        a sign-in."""
+        if self.accounts is not None or self.default_profile or self._config_checked:
+            return
+        self._config_checked = True
+        try:
+            if botocore.session.Session().get_credentials() is not None:
+                return
+        except BotoCoreError:
+            # A default profile is there but broken: report it, do not go around it.
+            return
+        ids = sorted(a for a in self._load_profiles() if _ACCOUNT_ID.match(a))
+        if ids:
+            logger.info("No account list and no default credentials; using the %d account(s) in the AWS config", len(ids))
+            self.accounts = ids
 
     def account_ids(self) -> list[str]:
-        """The accounts file, else the one account the default profile opens."""
+        """The accounts file, else the account the default profile opens, else
+        every account in the AWS config."""
+        self._list_from_config()
         if self.accounts is not None:
             return list(self.accounts)
         self._current = self.current()
@@ -136,11 +158,16 @@ class LocalSessions:
     def current(self) -> AccountSession:
         """The account the default profile (or ``AWS_PROFILE``) resolves to."""
         profile = self.default_profile or None
-        session = boto3.session.Session(profile_name=profile)
         try:
+            session = boto3.session.Session(profile_name=profile)
             account_id = session.client("sts").get_caller_identity()["Account"]
         except (BotoCoreError, ClientError) as exc:
             name = profile or "default"
+            # Nothing to log in to: say what to set instead.
+            if isinstance(exc, (NoCredentialsError, ProfileNotFound)):
+                raise SessionError(
+                    "current", NO_PROFILE, self._no_default_hint(name), profile or "", cause=_cause(exc),
+                ) from None
             kind = _error_kind(exc)
             raise SessionError(
                 "current", kind, self._hint(kind, name, _cause(exc)), profile or "",
@@ -182,8 +209,10 @@ class LocalSessions:
         """Profiles the listed accounts use, as the config file states them.
 
         No STS probe: a probe needs the very credentials that may have expired.
-        Without a list, the default profile.
+        Without a list, the default profile, or every account in the config
+        when there are no default credentials.
         """
+        self._list_from_config()
         if self.accounts is None:
             return [self.default_profile or "default"]
         profiles = self._load_profiles()
@@ -202,6 +231,22 @@ class LocalSessions:
             return f"profile {profile} is not in the AWS config file"
         reason = f" ({cause})" if cause else ""
         return f"profile {profile} could not be opened{reason}; see the collector log"
+
+    @staticmethod
+    def _profile_names() -> list[str]:
+        """Every profile in the AWS config and credentials files."""
+        try:
+            return botocore.session.Session().available_profiles
+        except BotoCoreError:
+            return []
+
+    def _no_default_hint(self, profile: str) -> str:
+        if not self._profile_names():
+            return "no AWS profile found; check that your AWS folder is mounted and readable"
+        return (
+            f"profile {profile} is missing from your AWS config or has no credentials; list the accounts to collect "
+            "(accounts in Helm, accounts.yaml in Compose), or set the profile to use (aws.profile in Helm, AWS_PROFILE)"
+        )
 
     def _login_hint(self, profile: str) -> str:
         self._load_profiles()
