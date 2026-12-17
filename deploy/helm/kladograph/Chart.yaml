@@ -2,8 +2,8 @@ apiVersion: v2
 name: kladograph
 description: Live map of cloud network topology (collector, API, and web map).
 type: application
-version: 0.1.2
-appVersion: "0.1.2"
+version: 0.1.3
+appVersion: "0.1.3"
 home: https://kladograph.kladostack.com
 icon: https://kladograph.kladostack.com/logo.svg
 sources: [https://github.com/kladostack/kladograph]
