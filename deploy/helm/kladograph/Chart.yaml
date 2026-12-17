@@ -2,8 +2,8 @@ apiVersion: v2
 name: kladograph
 description: Live map of cloud network topology (collector, API, and web map).
 type: application
-version: 0.1.1
-appVersion: "0.1.1"
+version: 0.1.2
+appVersion: "0.1.2"
 keywords: [network, topology, aws, transit-gateway, vpc]
 # Optional login, both off by default. Run `helm dependency build` after a
 # change here; CI does it before linting and packaging.
