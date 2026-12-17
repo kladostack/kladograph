@@ -8,9 +8,9 @@ database, and a web map draws it. It covers Transit Gateways and their Route
 Tables, VPCs, subnets, gateways, peerings, VPN, Load Balancers, API Gateways,
 CloudFront, WAF, and Shield. It only reads from AWS.
 
-https://github.com/user-attachments/assets/8fc11d27-a3c5-4e9c-b214-96298c818ee5
+[![The account view, with a VPC opened to show its traffic and its ingress map](doc/user-guide/images/account-view-demo.webp)](doc/user-guide/account-view.md)
 
-*The account view, 48 seconds. The accounts are sample data.*
+*The account view, with sample data. The [user guide](doc/user-guide/README.md) has videos of every view.*
 
 - **Every account on one map**, with shared Transit Gateways linked to their
   owner, and the routes between them.

@@ -4,9 +4,9 @@ IPAM shows your address space. You see which ranges are used and by whom,
 which are free, where VPCs overlap, and which block to use next. It has three
 modes, picked at the top.
 
-https://github.com/user-attachments/assets/4b4fc4c3-31b7-48c7-88c8-4c4ffed1e288
+![A tour of IPAM](images/ipam-demo.webp)
 
-*IPAM, 43 seconds.*
+*To pause or go back, [open it as a video](https://github.com/user-attachments/assets/4b4fc4c3-31b7-48c7-88c8-4c4ffed1e288).*
 
 ## Account mode
 

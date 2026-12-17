@@ -180,11 +180,12 @@ To start at a number of your own:
 1. Turn Actions off in the repository settings, then push `main`.
 2. Set up the [release token](#release-token) if `main` is protected, and create
    the three release labels.
-3. Turn Actions on. This starts no run.
+3. Turn Actions on. If a run starts for an earlier push, cancel it before its
+   `meta` job, or it releases the next version after the one in the files.
 4. Run the workflow on `main` with `version` set to the first number. It may be
    lower than the version in the files, which the release then rewrites.
-5. Check the [signatures](#signing), then make the packages public, as described
-   in [Registry login](#registry-login).
+5. Check the [signatures](#signing). The packages are public already, as
+   described in [Registry login](#registry-login).
 
 ## Release token
 
@@ -238,9 +239,9 @@ and the variable `REGISTRY_USERNAME` when they are set. The token needs the
 `write:packages` scope. Without them, the workflow uses its own
 `GITHUB_TOKEN` and the user who triggered it.
 
-A new package is private, even in a public repository, and nobody can install
-from it yet. After the first release, set the two images and the chart to public
-in their package settings. A public package can never be made private again.
+A package that CI creates from a public repository is public at once, so anyone
+can install from it. It can never be made private again. From a private
+repository it starts private.
 
 ## When a check fails
 

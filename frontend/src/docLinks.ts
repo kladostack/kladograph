@@ -30,7 +30,8 @@ export const DOC_SECTIONS: DocSection[] = [
     title: "Use the map",
     links: [
       { name: "User guide", text: "The screen, search, filters, and settings.", url: page("doc/user-guide/README.md") },
-      { name: "Dynamic map", text: "From every transit gateway down to one account's subnets and traffic.", url: page("doc/user-guide/dynamic-map.md") },
+      { name: "Dynamic map", text: "Every account and transit gateway, and the path of each object.", url: page("doc/user-guide/dynamic-map.md") },
+      { name: "Account view", text: "One account from its gateways to its subnets, its traffic, and the ingress map.", url: page("doc/user-guide/account-view.md") },
       { name: "Account tree", text: "One account at a time, as regions, VPCs, and subnets.", url: page("doc/user-guide/account-tree.md") },
       { name: "IPAM", text: "Used and free address ranges, overlaps, and suggestions.", url: page("doc/user-guide/ipam.md") },
     ],
