@@ -58,8 +58,8 @@ aws:
 # collector. Required in server mode, unless `existingAccountsConfigMap` is
 # set.
 accounts: []
-# -- Name of your own ConfigMap with the account list, instead of
-# `accounts`. Its key `accounts.yaml` holds a YAML list of quoted ids.
+# -- Optional, and not needed when you set `accounts`. Name of a ConfigMap you
+# manage yourself with the account list. `accounts` is then ignored. Its key `accounts.yaml` holds a YAML list of quoted ids.
 existingAccountsConfigMap: ""
 
 collector:

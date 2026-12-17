@@ -17,6 +17,7 @@ deployMode: local
 aws:
   regions: [eu-central-1]
 
+# Delete this list to collect the accounts in your AWS config instead.
 accounts:
   - "111111111111"
   - "222222222222"

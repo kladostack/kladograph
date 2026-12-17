@@ -26,7 +26,7 @@ per line, and nothing else:
 
 | Install | Where the list goes |
 |---|---|
-| Helm | `accounts` in the values, or your own ConfigMap named in `existingAccountsConfigMap` |
+| Helm | `accounts` in the values. A list that Helm does not manage is [also possible](../install/helm/README.md#optional-list-outside-helm) |
 | Docker Compose | `deploy/config/accounts.yaml` |
 
 ## Collector

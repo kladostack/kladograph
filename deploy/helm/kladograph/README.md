@@ -51,7 +51,7 @@ does not work are in the
 | dex.config.storage.type | string | `"kubernetes"` | Where Dex keeps its state. `kubernetes` stores it as custom resources in the cluster. |
 | dex.enabled | bool | `false` | Run Dex with the release. |
 | dex.envVars | list | `[{"name":"OAUTH2_PROXY_CLIENT_SECRET","valueFrom":{"secretKeyRef":{"key":"client-secret","name":"kladograph-oauth2-proxy"}}}]` | Environment variables for Dex. The client secret comes from the same secret oauth2-proxy reads. |
-| existingAccountsConfigMap | string | `""` | Name of your own ConfigMap with the account list, instead of `accounts`. Its key `accounts.yaml` holds a YAML list of quoted ids. |
+| existingAccountsConfigMap | string | `""` | Optional, and not needed when you set `accounts`. Name of a ConfigMap you manage yourself with the account list. `accounts` is then ignored. Its key `accounts.yaml` holds a YAML list of quoted ids. |
 | extraObjects | list | `[]` | Your own Kubernetes manifests, installed with the release. Each entry is a map or a YAML string, rendered as a template, so it can use `{{ .Release.Name }}` and the chart's helpers such as `kladograph.fullname`. Use it for an Istio Gateway and VirtualService instead of `ingress`, a NetworkPolicy, or a secret from your secret operator. |
 | frontend.affinity | object | `{}` | Map affinity. |
 | frontend.nodeSelector | object | `{}` | Map node selector. |
