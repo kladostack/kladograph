@@ -17,7 +17,7 @@ Downloads and the full change list of every release are on the
 
 | Version | Date | Notes |
 |---|---|---|
-| 0.1.0 | Not released yet | [First public release](0.1.0.md) |
+| 0.1.0 | 2026-12-17 | [First public release](0.1.0.md) |
 
 ## Install a release
 
