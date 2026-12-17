@@ -313,7 +313,6 @@ show under **Warnings** in the toolbar, and
 |---|---|
 | [server-eks.yaml](examples/server-eks.yaml) | Server mode on Amazon EKS, with the bundled Memgraph and an ingress |
 | [local-kind.yaml](examples/local-kind.yaml) | Local mode on kind, k3d, or minikube |
-| [local-review.yaml](examples/local-review.yaml) | Local mode that writes what it collects to files for review |
 | [login-dex-keycloak.yaml](examples/login-dex-keycloak.yaml) | A login with Dex and Keycloak in front of the map |
 | [istio.yaml](examples/istio.yaml) | An Istio Gateway and VirtualService instead of the ingress |
 

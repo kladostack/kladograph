@@ -3,7 +3,30 @@
 The map shows the network of every collected account. It is read only, so
 nothing you do in it changes AWS.
 
-![The Dynamic map overview](images/overview.png)
+![A tour of the Dynamic map](images/overview-demo.webp)
+
+*To pause or go back, [open it as a video](https://github.com/user-attachments/assets/c75f0900-45d6-4f91-86c3-d096a2ee4611).*
+
+## Pages in this guide
+
+| Page | What it covers |
+|---|---|
+| [Dynamic map](dynamic-map.md) | The overview of every account and Transit Gateway, and what each line means |
+| [Account view](account-view.md) | One account from its gateways to its Subnets, its traffic, and the ingress map |
+| [Account tree](account-tree.md) | One account as a tree of regions, VPCs, and Subnets |
+| [IPAM](ipam.md) | Used and free address ranges, overlaps, and suggestions |
+
+## On this page
+
+- [What is on the map](#what-is-on-the-map)
+- [Three layout views](#three-layout-views)
+- [The screen](#the-screen)
+- [Search and filters](#search-and-filters)
+- [Moving around](#moving-around)
+- [Collect now](#collect-now)
+- [Errors, warnings, and info](#errors-warnings-and-info)
+- [Documentation](#documentation)
+- [Settings](#settings)
 
 ## What is on the map
 
