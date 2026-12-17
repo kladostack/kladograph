@@ -32,7 +32,7 @@ does not work are in the
 | api.resources | object | `{}` | API container resources. |
 | api.settingsWrites | bool | `false` while the map may be exposed without oauth2-proxy, else `true` | Allow settings changes such as filters, IP pools, and reservations. With `false`, every `/api/settings/` path answers 403 and the settings open read only. Set `true` when your ingress or another proxy already restricts `/api/settings/`. The chart treats the map as exposed while `ingress.enabled` is on, `extraObjects` is not empty, or `frontend.service.type` is not `ClusterIP`. |
 | api.tolerations | list | `[]` | API tolerations. |
-| aws.profile | string | `""` | Local mode with no `accounts`. The profile whose account is collected. Empty means the default profile. |
+| aws.profile | string | `""` | Local mode with no `accounts`. The profile whose account is collected. Empty means the default profile, or every account in your AWS config when there is no default profile. |
 | aws.regions | list | `["eu-central-1"]` | Regions to collect, in every account. |
 | aws.roleName | string | `"NetworkMapReadOnly"` | Server mode. The read-only role assumed in every listed account. Create it with this name in each account, with the policies in `deploy/iam/`, or name an existing role that already has those permissions. |
 | aws.ssoLoginWaitSeconds | int | `600` | Local mode. Seconds a cycle waits for an SSO sign-in started from the map before it collects the other accounts. `0` turns the sign-in from the map off. |
@@ -51,7 +51,7 @@ does not work are in the
 | dex.config.storage.type | string | `"kubernetes"` | Where Dex keeps its state. `kubernetes` stores it as custom resources in the cluster. |
 | dex.enabled | bool | `false` | Run Dex with the release. |
 | dex.envVars | list | `[{"name":"OAUTH2_PROXY_CLIENT_SECRET","valueFrom":{"secretKeyRef":{"key":"client-secret","name":"kladograph-oauth2-proxy"}}}]` | Environment variables for Dex. The client secret comes from the same secret oauth2-proxy reads. |
-| existingAccountsConfigMap | string | `""` | Name of your own ConfigMap with the account list, instead of `accounts`. Its key `accounts.yaml` holds a YAML list of quoted ids. |
+| existingAccountsConfigMap | string | `""` | Optional, and not needed when you set `accounts`. Name of a ConfigMap you manage yourself with the account list. `accounts` is then ignored. Its key `accounts.yaml` holds a YAML list of quoted ids. |
 | extraObjects | list | `[]` | Your own Kubernetes manifests, installed with the release. Each entry is a map or a YAML string, rendered as a template, so it can use `{{ .Release.Name }}` and the chart's helpers such as `kladograph.fullname`. Use it for an Istio Gateway and VirtualService instead of `ingress`, a NetworkPolicy, or a secret from your secret operator. |
 | frontend.affinity | object | `{}` | Map affinity. |
 | frontend.nodeSelector | object | `{}` | Map node selector. |

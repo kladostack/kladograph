@@ -134,7 +134,7 @@ The deploy mode decides where the collector gets AWS credentials.
 |---|---|---|
 | Credentials | Your AWS config folder, `~/.aws`, mounted read only | One IAM role for the collector, which assumes a read-only role in each account |
 | Sign-in | On your machine, or from the map with IAM Identity Center | None. The credentials refresh by themselves |
-| Account list | Optional. Without one, the default profile's account is collected | Required |
+| Account list | Optional. Without one, the default profile's account is collected, or every account in your AWS config when there is no default profile | Required |
 
 ## What works where
 

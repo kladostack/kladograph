@@ -335,8 +335,9 @@ part. It does not stop the scan.
 
 `python -m collector --dump` describes every account once, owners of shared
 transit gateways included, with the same sessions and `AWS_REGIONS` as a
-scan. The accounts are the account list, or the default profile's account
-without one. It calls the same describe and list code the collector already
+scan. The accounts are the account list. Without one, they are the default
+profile's account, or every account in the AWS config when there are no
+default credentials. It calls the same describe and list code the collector already
 uses. It does not open Memgraph, create constraints, or write the graph.
 `--once` and the interval scan still write the graph and do not write these
 files.

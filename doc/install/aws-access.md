@@ -55,8 +55,14 @@ opens is skipped, and the toolbar lists it under **Info** as
 Transit Gateway, the toolbar also shows the warning
 **Shared Transit Gateway without its owner**.
 
-With no account list, the collector collects only the account of the default
-profile, or of `AWS_PROFILE`. In Helm, that setting is `aws.profile`.
+With no account list, the collector uses the first of these that applies:
+
+1. The profile you choose with `AWS_PROFILE`, which is `aws.profile` in Helm.
+   Only its account is collected.
+2. Your default profile, if it has credentials. Only its account is collected.
+3. Every account your AWS config names in an `sso_account_id` or a `role_arn`.
+
+To collect only some of those accounts, list them.
 
 ### Sign-in methods
 

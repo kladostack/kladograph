@@ -20,8 +20,9 @@ helm install kladograph oci://ghcr.io/kladostack/charts/kladograph \
 Local mode on a cluster on your machine. Your own AWS user needs read access,
 as described in [AWS access, local mode](../aws-access.md#local-mode). Mount
 your `~/.aws` into the cluster's node as shown in
-[Local mode](#local-mode-on-a-cluster-on-your-machine), put your account ids
-and your user id into the example, and install it:
+[Local mode](#local-mode-on-a-cluster-on-your-machine). Then put your account
+ids and your user id into the example, and install it. To collect the accounts
+in your AWS config instead, delete the `accounts` list from the example:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/kladostack/kladograph/main/doc/install/helm/examples/local-kind.yaml
@@ -44,7 +45,7 @@ helm install kladograph oci://ghcr.io/kladostack/charts/kladograph \
 | Collector Deployment | One pod. The only pod with the service account token. It restarts when the account list changes |
 | API Deployment and Service | Reads the graph. No AWS access |
 | Map Deployment and Service | The web UI. It forwards `/api/*` to the API |
-| ConfigMap | The `accounts` list, mounted into the collector |
+| ConfigMap | Created by the chart from your `accounts` list, and mounted into the collector |
 | ServiceAccount | The collector's IAM identity in server mode |
 | Ingress | Optional. Exposes the map, through oauth2-proxy when the login is on |
 | Memgraph StatefulSet | Optional, with `memgraph.deploy: true` |
@@ -81,6 +82,8 @@ accounts:
 serviceAccount:
   annotations:
     eks.amazonaws.com/role-arn: arn:aws:iam::111111111111:role/kladograph-collector
+memgraph:
+  deploy: true             # the bundled database
 ```
 
 | Setting | Value |
@@ -88,7 +91,7 @@ serviceAccount:
 | `aws.roleName` | The read-only role's name, the same in every account |
 | `serviceAccount.annotations` | For IRSA, `eks.amazonaws.com/role-arn` set to the collector role's ARN |
 | EKS Pod Identity | Leave the annotation out. Associate the role with the service account `kladograph` instead, as in [AWS access](../aws-access.md#set-up-the-roles) |
-| `accounts` | Required in server mode. Optional in local mode. Without it, only the default profile's account is collected |
+| `accounts` | Required in server mode. Optional in local mode |
 
 See the full example in [server-eks.yaml](examples/server-eks.yaml).
 
@@ -100,23 +103,50 @@ the node must see that folder. Mount it when you create the cluster, at
 
 | Cluster | How |
 |---|---|
-| kind | `extraMounts` in the cluster config, as in [local-kind.yaml](examples/local-kind.yaml), then `kind create cluster --config kind.yaml` |
+| kind | `kind create cluster --config kind.yaml`, with the `kind.yaml` below |
 | k3d | `k3d cluster create kladograph -v "$HOME/.aws:/host/aws@all"` |
 | minikube | `minikube start --mount --mount-string="$HOME/.aws:/host/aws"` |
 
+For kind, save this as `kind.yaml`, with the path of your own folder:
+
+```yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    extraMounts:
+      - hostPath: /home/example/.aws
+        containerPath: /host/aws
+        readOnly: true
+```
+
+Then save these values as `my-values.yaml`:
+
 ```yaml
 deployMode: local
+aws:
+  regions: [eu-central-1]
 localAws:
   hostPath: /host/aws      # as the node sees it
   runAsUser: 1000          # your uid, from id -u
   runAsGroup: 1000         # your gid, from id -g
+memgraph:
+  deploy: true             # the bundled database
+```
+
+Install it, and open `http://localhost:8080`:
+
+```bash
+helm install kladograph oci://ghcr.io/kladostack/charts/kladograph \
+  --namespace kladograph --create-namespace -f my-values.yaml
+kubectl -n kladograph port-forward svc/kladograph 8080:80
 ```
 
 | Setting | Value |
 |---|---|
 | `localAws.hostPath` | Required. The folder as the node sees it |
 | `localAws.runAsUser`, `localAws.runAsGroup` | Your ids, so the collector can read the folder |
-| `accounts` | Optional. Without it, the default profile's account is collected, or `aws.profile` |
+| `accounts` | Optional. Without it, the account of `aws.profile` or of your default profile is collected. With neither, every account in your AWS config is collected |
 | `aws.ssoLoginWaitSeconds` | How long a cycle waits for a [sign-in from the map](../aws-access.md#sign-in-from-the-map) |
 | `localAws.ssoCache.persistence.enabled` | Keep sign-ins from the map across pod restarts |
 
@@ -124,18 +154,49 @@ See the full example in [local-kind.yaml](examples/local-kind.yaml).
 
 ## Accounts
 
-The accounts to collect go under `accounts`, as quoted 12-digit ids. The
-chart puts them in a ConfigMap. To add or remove accounts, edit the list and
-run `helm upgrade`. The collector restarts with the new list.
+Put the account ids under `accounts` in your values file, as quoted 12-digit
+ids. That is all most installs need:
 
-To keep the list **outside the chart**, create your own ConfigMap with the key
-`accounts.yaml` and set `existingAccountsConfigMap` to its name. The collector
-reads it again on every cycle, so no restart is needed.
-
-```bash
-kubectl -n kladograph create configmap kladograph-account-list \
-  --from-file=accounts.yaml=accounts.yaml --dry-run=client -o yaml | kubectl apply -f -
+```yaml
+accounts:
+  - "111111111111"
+  - "222222222222"
 ```
+
+To add or remove an account, edit the list and run `helm upgrade`. The
+collector restarts with the new list. In local mode you can leave the list
+out, and the accounts come from your AWS config, as described in
+[AWS access](../aws-access.md#how-each-account-finds-its-profile).
+
+### Optional list outside Helm
+
+Skip this part if your list is in `accounts`. It is for teams where something
+other than Helm writes the list, such as a script that reads AWS
+Organizations. The list then changes without a `helm upgrade`.
+
+1. Write the ids to a file named `accounts.yaml`:
+
+   ```yaml
+   - "111111111111"
+   - "222222222222"
+   ```
+
+2. Create a ConfigMap from it. The namespace must exist. Run the same command
+   again whenever the list changes:
+
+   ```bash
+   kubectl -n kladograph create configmap kladograph-account-list \
+     --from-file=accounts.yaml --dry-run=client -o yaml | kubectl apply -f -
+   ```
+
+3. Name the ConfigMap in your values file, in place of `accounts`:
+
+   ```yaml
+   existingAccountsConfigMap: kladograph-account-list
+   ```
+
+The collector reads the list at the start of every collection, so it needs no
+restart. When both settings are there, `accounts` is ignored.
 
 ## Database
 
@@ -327,7 +388,7 @@ show under **Warnings** in the toolbar, and
 | api.resources | object | `{}` | API container resources. |
 | api.settingsWrites | bool | `false` while the map may be exposed without oauth2-proxy, else `true` | Allow settings changes such as filters, IP pools, and reservations. With `false`, every `/api/settings/` path answers 403 and the settings open read only. Set `true` when your ingress or another proxy already restricts `/api/settings/`. The chart treats the map as exposed while `ingress.enabled` is on, `extraObjects` is not empty, or `frontend.service.type` is not `ClusterIP`. |
 | api.tolerations | list | `[]` | API tolerations. |
-| aws.profile | string | `""` | Local mode with no `accounts`. The profile whose account is collected. Empty means the default profile. |
+| aws.profile | string | `""` | Local mode with no `accounts`. The profile whose account is collected. Empty means the default profile, or every account in your AWS config when there is no default profile. |
 | aws.regions | list | `["eu-central-1"]` | Regions to collect, in every account. |
 | aws.roleName | string | `"NetworkMapReadOnly"` | Server mode. The read-only role assumed in every listed account. Create it with this name in each account, with the policies in `deploy/iam/`, or name an existing role that already has those permissions. |
 | aws.ssoLoginWaitSeconds | int | `600` | Local mode. Seconds a cycle waits for an SSO sign-in started from the map before it collects the other accounts. `0` turns the sign-in from the map off. |
@@ -346,7 +407,7 @@ show under **Warnings** in the toolbar, and
 | dex.config.storage.type | string | `"kubernetes"` | Where Dex keeps its state. `kubernetes` stores it as custom resources in the cluster. |
 | dex.enabled | bool | `false` | Run Dex with the release. |
 | dex.envVars | list | `[{"name":"OAUTH2_PROXY_CLIENT_SECRET","valueFrom":{"secretKeyRef":{"key":"client-secret","name":"kladograph-oauth2-proxy"}}}]` | Environment variables for Dex. The client secret comes from the same secret oauth2-proxy reads. |
-| existingAccountsConfigMap | string | `""` | Name of your own ConfigMap with the account list, instead of `accounts`. Its key `accounts.yaml` holds a YAML list of quoted ids. |
+| existingAccountsConfigMap | string | `""` | Optional, and not needed when you set `accounts`. Name of a ConfigMap you manage yourself with the account list. `accounts` is then ignored. Its key `accounts.yaml` holds a YAML list of quoted ids. |
 | extraObjects | list | `[]` | Your own Kubernetes manifests, installed with the release. Each entry is a map or a YAML string, rendered as a template, so it can use `{{ .Release.Name }}` and the chart's helpers such as `kladograph.fullname`. Use it for an Istio Gateway and VirtualService instead of `ingress`, a NetworkPolicy, or a secret from your secret operator. |
 | frontend.affinity | object | `{}` | Map affinity. |
 | frontend.nodeSelector | object | `{}` | Map node selector. |

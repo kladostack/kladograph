@@ -20,11 +20,13 @@ per line, and nothing else:
   collected first.
 - The collector reads the list again every cycle.
 - The list is required in server mode. In local mode, without a list, the
-  collector collects the account of the default profile, or of `AWS_PROFILE`.
+  collector collects the account of `AWS_PROFILE` or of the default profile.
+  With neither, it collects every account in your AWS config. See
+  [AWS access](../install/aws-access.md#how-each-account-finds-its-profile).
 
 | Install | Where the list goes |
 |---|---|
-| Helm | `accounts` in the values, or your own ConfigMap named in `existingAccountsConfigMap` |
+| Helm | `accounts` in the values. A list that Helm does not manage is [also possible](../install/helm/README.md#optional-list-outside-helm) |
 | Docker Compose | `deploy/config/accounts.yaml` |
 
 ## Collector
