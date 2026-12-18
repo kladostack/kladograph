@@ -113,7 +113,15 @@ account list.
 
 ## Server mode
 
-The collector runs with one IAM role, the **collector role**. It assumes a
+The collector runs with the IAM role of its service account. There are two
+methods. Pick the one that matches the trust policies you create.
+
+| Method | When to use it | `aws.roleName` | Accounts collected |
+|---|---|---|---|
+| Assume role | Several accounts, or one role per account that trusts a central role | The read-only role's name, `NetworkMapReadOnly` by default | Every listed account |
+| Web identity | One account, whose read-only role trusts the cluster directly | Empty | Only the account of the service account's role |
+
+**Assume role.** The service account has a **collector role**. It assumes a
 **read-only role** with the same name in every listed account, including the
 collector's own account. No credentials are stored anywhere, because the
 assumed sessions refresh themselves.
@@ -125,19 +133,32 @@ collector pod on EKS
                                      ──> ...
 ```
 
+**Web identity.** The service account has the read-only role itself. That
+role trusts the cluster's OIDC provider, as other services on the cluster
+often do. The collector uses the role as it is and assumes nothing. List
+that role's account in `accounts`. Another listed account shows as denied.
+
+```text
+collector pod on EKS
+  └─ sts:AssumeRoleWithWebIdentity ──> read-only role in account 111111111111
+```
+
 The read-only role's name is a setting. It is `aws.roleName` in Helm and
-`AWS_ROLE_NAME` elsewhere, with `NetworkMapReadOnly` as the default.
+`AWS_ROLE_NAME` elsewhere, with `NetworkMapReadOnly` as the default. When the
+collector role already has the read-only role's name in an account, the
+collector reads that account with it and assumes nothing there.
 
 ### IAM policies
 
 Ready-to-use policies are in [`deploy/iam/`](../../deploy/iam/):
 
-| Role | Create it in | Permissions policy | Trust policy |
-|---|---|---|---|
-| Collector role | The account that runs the collector | [`collector-role-permissions.json`](../../deploy/iam/collector-role-permissions.json) | [`collector-role-trust-eks-irsa.json`](../../deploy/iam/collector-role-trust-eks-irsa.json) for EKS with IRSA<br>[`collector-role-trust-eks-pod-identity.json`](../../deploy/iam/collector-role-trust-eks-pod-identity.json) for EKS Pod Identity |
-| `NetworkMapReadOnly` | Every listed account | [`read-only-role-permissions.json`](../../deploy/iam/read-only-role-permissions.json) | [`read-only-role-trust.json`](../../deploy/iam/read-only-role-trust.json) |
+| Method | Role | Create it in | Permissions policy | Trust policy |
+|---|---|---|---|---|
+| Assume role | Collector role | The account that runs the collector | [`collector-role-permissions.json`](../../deploy/iam/collector-role-permissions.json) | [`collector-role-trust-eks-irsa.json`](../../deploy/iam/collector-role-trust-eks-irsa.json) for EKS with IRSA<br>[`collector-role-trust-eks-pod-identity.json`](../../deploy/iam/collector-role-trust-eks-pod-identity.json) for EKS Pod Identity |
+| Assume role | `NetworkMapReadOnly` | Every listed account | [`read-only-role-permissions.json`](../../deploy/iam/read-only-role-permissions.json) | [`read-only-role-trust.json`](../../deploy/iam/read-only-role-trust.json) |
+| Web identity | Read-only role, any name | The account to collect | [`read-only-role-permissions.json`](../../deploy/iam/read-only-role-permissions.json) | [`collector-role-trust-eks-irsa.json`](../../deploy/iam/collector-role-trust-eks-irsa.json) |
 
-### Set up the roles
+### Set up the roles for assume role
 
 1. **Create the collector role** in the account that runs the collector.
    - Attach `collector-role-permissions.json`. Its only permission is
@@ -171,6 +192,30 @@ Ready-to-use policies are in [`deploy/iam/`](../../deploy/iam/):
 
 With AWS Organizations, a CloudFormation StackSet creates the read-only role
 in every account at once.
+
+### Set up the role for web identity
+
+1. **Register the cluster's OIDC provider** in the account to collect, if it
+   is not there yet. A trust policy can only name a provider in its own
+   account.
+2. **Create the read-only role** in that account.
+   - Attach `read-only-role-permissions.json`.
+   - Use `collector-role-trust-eks-irsa.json` as the trust policy. Replace
+     the OIDC provider id, the region, the account, and the service account,
+     as for the collector role above.
+3. **Set the Helm values.** Set the role ARN as the service account
+   annotation, keep `aws.roleName` empty, and list that role's account in
+   `accounts`:
+
+   ```yaml
+   aws:
+     roleName: ""
+   accounts:
+     - "111111111111"
+   serviceAccount:
+     annotations:
+       eks.amazonaws.com/role-arn: arn:aws:iam::111111111111:role/kladograph-read-only
+   ```
 
 ## Next
 

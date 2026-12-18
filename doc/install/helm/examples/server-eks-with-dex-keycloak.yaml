@@ -1,0 +1,104 @@
+# Server mode on Amazon EKS with a login in front of the map: Dex connected
+# to Keycloak, and oauth2-proxy. Create the roles first, as in
+# doc/install/aws-access.md, and the secrets, as in
+# doc/install/authentication.md.
+#
+#   helm install kladograph oci://ghcr.io/kladostack/charts/kladograph \
+#     -n kladograph --create-namespace -f server-eks-with-dex-keycloak.yaml
+deployMode: server
+
+aws:
+  regions: [eu-central-1, us-east-1]
+  # The read-only role assumed in every listed account. Keep it empty ("")
+  # for web identity, where the annotated role below is itself the read-only
+  # role and only its own account is collected.
+  roleName: NetworkMapReadOnly
+
+accounts:
+  - "111111111111"
+  - "222222222222"
+  # add one line per account
+
+serviceAccount:
+  annotations:
+    # IRSA. With EKS Pod Identity, leave this out and create the association.
+    # For web identity, the read-only role's ARN instead.
+    eks.amazonaws.com/role-arn: arn:aws:iam::111111111111:role/kladograph-collector
+
+memgraph:
+  deploy: true
+  persistence:
+    enabled: true
+  networkPolicy:
+    # Admit only the API and the collector. Needs a plugin that enforces it.
+    enabled: false
+
+# Browsers must reach the map and Dex. Turn on both ingresses below for
+# nginx, or keep them off and route kladograph.example.com to
+# <release>-oauth2-proxy and dex.example.com to Dex yourself, for example
+# with Istio as in server-eks-with-istio.yaml. With oauth2-proxy on, this
+# ingress sends every request through it.
+ingress:
+  enabled: false
+  className: nginx
+  hosts:
+    - host: kladograph.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+
+dex:
+  enabled: true
+  config:
+    issuer: https://dex.example.com
+    staticClients:
+      - id: kladograph
+        name: kladograph
+        secretEnv: OAUTH2_PROXY_CLIENT_SECRET
+        redirectURIs:
+          - https://kladograph.example.com/oauth2/callback
+    connectors:
+      - type: oidc
+        id: keycloak
+        name: Keycloak
+        config:
+          issuer: https://keycloak.example.com/realms/example
+          clientID: dex
+          clientSecret: $KEYCLOAK_CLIENT_SECRET
+          redirectURI: https://dex.example.com/callback
+          scopes: [openid, profile, email, groups]
+          insecureEnableGroups: true
+  envVars:
+    - name: OAUTH2_PROXY_CLIENT_SECRET
+      valueFrom:
+        secretKeyRef:
+          name: kladograph-oauth2-proxy
+          key: client-secret
+    - name: KEYCLOAK_CLIENT_SECRET
+      valueFrom:
+        secretKeyRef:
+          name: dex-keycloak
+          key: client-secret
+  ingress:
+    enabled: false
+    className: nginx
+    hosts:
+      - host: dex.example.com
+        paths:
+          - path: /
+            pathType: ImplementationSpecific
+
+oauth2-proxy:
+  enabled: true
+  config:
+    existingSecret: kladograph-oauth2-proxy
+    configFile: |-
+      provider = "oidc"
+      oidc_issuer_url = "https://dex.example.com"
+      redirect_url = "https://kladograph.example.com/oauth2/callback"
+      upstreams = [ "http://kladograph:80" ]
+      email_domains = [ "*" ]
+      scope = "openid email profile groups"
+      cookie_secure = true
+      reverse_proxy = true
+      skip_provider_button = true

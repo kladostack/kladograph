@@ -61,6 +61,7 @@ The states an **Account not collected** warning can show:
 |---|---|---|
 | Needs a login | Expired SAML or other credentials | Refresh that profile's credentials on your machine |
 | Access denied, "no access to role ... in this account" | Your SSO user has no access to the profile's role in that account | Ask for access to that role, or remove the account from the account list |
+| Access denied, "with no role name set, the collector reads only account ..." | Server mode with an empty role name collects only the account of the service account's role, and this account is another one | Remove the account from the account list, or use the assume role method from [AWS access](../install/aws-access.md#server-mode) |
 | Access denied | In server mode, the collector role cannot assume `NetworkMapReadOnly` in that account, or a call is not allowed | Check that the role exists in that account with the trust and permissions policies from `deploy/iam/`, and that the collector role may assume it |
 | No sample files | `--feed-local` found no files for the account | Run `--dump` first, or check `SAMPLES_DIR`. See [Review what is collected](review-collected-data.md) |
 | Collection failed | An unexpected error | Check the collector log. The line names the error class and code |

@@ -86,7 +86,7 @@ Set these in the shell, or in a `.env` file next to `docker-compose.yaml`:
 | `AWS_PROFILE` | empty | Local mode with no account list. The profile whose account is collected. |
 | `AWS_SSO_LOGIN_WAIT_SECONDS` | `600` | Seconds a cycle waits for a sign-in from the map. `0` turns it off. |
 | `DEPLOY_MODE` | `local` | `local` or `server`. [AWS access](aws-access.md) explains both. |
-| `AWS_ROLE_NAME` | `NetworkMapReadOnly` | Server mode. The read-only role assumed in every account. |
+| `AWS_ROLE_NAME` | `NetworkMapReadOnly` | Server mode. The read-only role assumed in every account. Set it empty to read only the account of the collector's own role. |
 | `SCAN_INTERVAL_SECONDS` | `10800` | Seconds between collections. `0` means manual, so the collector waits for **Collect now** in the map. |
 | `KLADOGRAPH_VERSION` | `latest` | The release to run, for both images. `dev` with `--build` builds from the checkout. |
 | `KLADOGRAPH_REGISTRY` | `ghcr.io/kladostack` | Where both images are pulled from. Set it to your registry mirror or proxy. |

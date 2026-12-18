@@ -63,18 +63,23 @@ adds it, so a release named `prod` has the Service `prod-kladograph-api`.
 
 ## Server mode on Amazon EKS
 
-On Amazon EKS, the collector's service account needs an IAM role, the
-**collector role**. With it, the collector assumes a **read-only role**,
-`aws.roleName`, in every listed account.
+On Amazon EKS, the collector's service account needs an IAM role. There are
+two methods, described in [AWS access, server mode](../aws-access.md#server-mode):
 
-Create both roles first, as described in
-[AWS access, server mode](../aws-access.md#server-mode).
+- **Assume role.** The service account has a **collector role**. With it, the
+  collector assumes a **read-only role**, `aws.roleName`, in every listed
+  account.
+- **Web identity.** The service account has the read-only role itself, which
+  trusts the cluster. Keep `aws.roleName` empty. The collector reads only the
+  account that role is in.
+
+Create the roles first.
 
 ```yaml
 deployMode: server
 aws:
   regions: [eu-central-1, us-east-1]
-  roleName: NetworkMapReadOnly
+  roleName: NetworkMapReadOnly  # keep it empty ("") for web identity
 accounts:
   - "111111111111"
   - "222222222222"
@@ -88,9 +93,9 @@ memgraph:
 
 | Setting | Value |
 |---|---|
-| `aws.roleName` | The read-only role's name, the same in every account |
-| `serviceAccount.annotations` | For IRSA, `eks.amazonaws.com/role-arn` set to the collector role's ARN |
-| EKS Pod Identity | Leave the annotation out. Associate the role with the service account `kladograph` instead, as in [AWS access](../aws-access.md#set-up-the-roles) |
+| `aws.roleName` | The read-only role's name, the same in every account. Empty for web identity |
+| `serviceAccount.annotations` | For IRSA, `eks.amazonaws.com/role-arn` set to the collector role's ARN. For web identity, the read-only role's ARN |
+| EKS Pod Identity | Leave the annotation out. Associate the role with the service account `kladograph` instead, as in [AWS access](../aws-access.md#set-up-the-roles-for-assume-role) |
 | `accounts` | Required in server mode. Optional in local mode |
 
 See the full example in [server-eks.yaml](examples/server-eks.yaml).
@@ -256,7 +261,7 @@ oauth2-proxy:
 ```
 
 Both need a secret and a few settings. [Authentication](../authentication.md)
-walks through them, and [login-dex-keycloak.yaml](examples/login-dex-keycloak.yaml)
+walks through them, and [server-eks-with-dex-keycloak.yaml](examples/server-eks-with-dex-keycloak.yaml)
 is a full example.
 
 ### Custom resources
@@ -276,20 +281,20 @@ extraObjects:
     metadata:
       name: kladograph
     spec:
+      gateways: [istio-system/ingress-gateway]
       hosts: [kladograph.example.com]
-      gateways: [kladograph]
       http:
         - route:
             - destination:
-                host: '{{ include "kladograph.fullname" . }}'
+                host: '{{ include "kladograph.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local'
                 port:
                   number: 80
 ```
 
 The destination is the map's Service, `kladograph` on port 80. With the login
-on, route to `kladograph-oauth2-proxy` on port 80 instead, or the route skips the login. To use Istio, see the
-example in [istio.yaml](examples/istio.yaml). It also has the Gateway that the
-route needs.
+on, route to `kladograph-oauth2-proxy` on port 80 instead, or the route skips the login. The route uses an
+Istio Gateway you already run. For a full install with it, see
+[server-eks-with-istio.yaml](examples/server-eks-with-istio.yaml).
 
 ## Private registry or proxy
 
@@ -352,7 +357,6 @@ show under **Warnings** in the toolbar, and
 `helm install` and `helm upgrade` stop with an **error** in these cases:
 
 - An entry in `accounts` is not a quoted 12-digit id.
-- `deployMode` is `server` without `aws.roleName`.
 - `deployMode` is `server` without `accounts` or `existingAccountsConfigMap`.
 - `deployMode` is `local` without `localAws.hostPath`.
 - `deployMode` has an unknown value.
@@ -372,10 +376,10 @@ show under **Warnings** in the toolbar, and
 
 | File | Use |
 |---|---|
-| [server-eks.yaml](examples/server-eks.yaml) | Server mode on Amazon EKS, with the bundled Memgraph and an ingress |
+| [server-eks.yaml](examples/server-eks.yaml) | Server mode on Amazon EKS, with the bundled Memgraph and an nginx ingress you turn on |
+| [server-eks-with-istio.yaml](examples/server-eks-with-istio.yaml) | Server mode on Amazon EKS, exposed through an Istio VirtualService instead of the ingress |
+| [server-eks-with-dex-keycloak.yaml](examples/server-eks-with-dex-keycloak.yaml) | Server mode on Amazon EKS, with a login through Dex and Keycloak in front of the map |
 | [local-kind.yaml](examples/local-kind.yaml) | Local mode on kind, k3d, or minikube |
-| [login-dex-keycloak.yaml](examples/login-dex-keycloak.yaml) | A login with Dex and Keycloak in front of the map |
-| [istio.yaml](examples/istio.yaml) | An Istio Gateway and VirtualService instead of the ingress |
 
 ## Values
 
@@ -390,7 +394,7 @@ show under **Warnings** in the toolbar, and
 | api.tolerations | list | `[]` | API tolerations. |
 | aws.profile | string | `""` | Local mode with no `accounts`. The profile whose account is collected. Empty means the default profile, or every account in your AWS config when there is no default profile. |
 | aws.regions | list | `["eu-central-1"]` | Regions to collect, in every account. |
-| aws.roleName | string | `"NetworkMapReadOnly"` | Server mode. The read-only role assumed in every listed account. Create it with this name in each account, with the policies in `deploy/iam/`, or name an existing role that already has those permissions. |
+| aws.roleName | string | `"NetworkMapReadOnly"` | Server mode. The read-only role assumed in every listed account. Create it with this name in each account, with the policies in `deploy/iam/`, or name an existing role that already has those permissions. Keep it empty for web identity, where the service account's role is itself the read-only role. The collector then reads only the account that role is in. |
 | aws.ssoLoginWaitSeconds | int | `600` | Local mode. Seconds a cycle waits for an SSO sign-in started from the map before it collects the other accounts. `0` turns the sign-in from the map off. |
 | collector.affinity | object | `{}` | Collector affinity. |
 | collector.extraEnv | list | `[]` | Extra environment variables for the collector, as a list of `name` and `value` maps. |
@@ -398,7 +402,7 @@ show under **Warnings** in the toolbar, and
 | collector.nodeSelector | object | `{}` | Collector node selector. |
 | collector.resources | object | `{}` | Collector container resources. |
 | collector.tolerations | list | `[]` | Collector tolerations. |
-| deployMode | string | `"server"` | Where the collector gets AWS credentials. With `server`, the service account's IAM role assumes `aws.roleName` in every listed account, through EKS IRSA or Pod Identity. With `local`, the collector reads the AWS config folder mounted from the node, as set in `localAws`. Use `local` for a cluster on your own machine. |
+| deployMode | string | `"server"` | Where the collector gets AWS credentials. With `server`, the service account's IAM role, through EKS IRSA or Pod Identity, assumes `aws.roleName` in every listed account, or reads its own account when `aws.roleName` is empty. With `local`, the collector reads the AWS config folder mounted from the node, as set in `localAws`. Use `local` for a cluster on your own machine. |
 | dex.config.connectors | list | `[]` | Your identity system. The authentication guide has examples for Keycloak, Okta, Microsoft Entra ID, and GitHub. |
 | dex.config.issuer | string | `"https://dex.example.com"` | Dex's public URL. Browsers and oauth2-proxy both reach it there, so expose it with `dex.ingress` or your own route. |
 | dex.config.oauth2.skipApprovalScreen | bool | `true` | Do not ask users to approve the map's access after they log in. |
@@ -438,7 +442,7 @@ show under **Warnings** in the toolbar, and
 | memgraph.deploy | bool | `false` | Run the bundled Memgraph, a single Memgraph pod in the release. When it is false, the chart connects to the external Memgraph at `memgraph.uri`. |
 | memgraph.existingSecret | string | `""` | Secret with the Memgraph username and password. Empty for no authentication. |
 | memgraph.image | string | `"docker.io/memgraph/memgraph:3.13.2"` | Image of the bundled Memgraph. |
-| memgraph.networkPolicy.enabled | bool | `true` | Let only the API and the collector reach the bundled Memgraph. It takes effect where the cluster's network plugin enforces NetworkPolicies. |
+| memgraph.networkPolicy.enabled | bool | `false` | Let only the API and the collector reach the bundled Memgraph. It takes effect where the cluster's network plugin enforces NetworkPolicies. |
 | memgraph.passwordKey | string | `"password"` | Key of the password in `existingSecret`. |
 | memgraph.persistence.enabled | bool | `false` | Keep the bundled Memgraph's data on a volume. Without it, the map's settings are lost when the pod restarts. |
 | memgraph.persistence.size | string | `"5Gi"` | Size of the bundled Memgraph volume. |
@@ -451,7 +455,7 @@ show under **Warnings** in the toolbar, and
 | oauth2-proxy.enabled | bool | `false` | Run oauth2-proxy with the release. The chart's ingress then sends every request through it. |
 | podAnnotations | object | `{}` | Annotations for every pod. |
 | podLabels | object | `{}` | Labels for every pod. |
-| serviceAccount.annotations | object | `{}` | Service account annotations. For EKS IRSA, set `eks.amazonaws.com/role-arn` to the collector role's ARN. EKS Pod Identity needs no annotation, so associate the service account instead. |
+| serviceAccount.annotations | object | `{}` | Service account annotations. For EKS IRSA, set `eks.amazonaws.com/role-arn` to the collector role's ARN, or to the read-only role's ARN for web identity. EKS Pod Identity needs no annotation, so associate the service account instead. |
 | serviceAccount.create | bool | `true` | Create the service account the collector runs as. Only the collector pod gets its token. |
 | serviceAccount.labels | object | `{}` | Service account labels. |
 | serviceAccount.name | string | the release full name | Service account name. |

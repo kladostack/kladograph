@@ -63,18 +63,23 @@ adds it, so a release named `prod` has the Service `prod-kladograph-api`.
 
 ## Server mode on Amazon EKS
 
-On Amazon EKS, the collector's service account needs an IAM role, the
-**collector role**. With it, the collector assumes a **read-only role**,
-`aws.roleName`, in every listed account.
+On Amazon EKS, the collector's service account needs an IAM role. There are
+two methods, described in [AWS access, server mode](../aws-access.md#server-mode):
 
-Create both roles first, as described in
-[AWS access, server mode](../aws-access.md#server-mode).
+- **Assume role.** The service account has a **collector role**. With it, the
+  collector assumes a **read-only role**, `aws.roleName`, in every listed
+  account.
+- **Web identity.** The service account has the read-only role itself, which
+  trusts the cluster. Keep `aws.roleName` empty. The collector reads only the
+  account that role is in.
+
+Create the roles first.
 
 ```yaml
 deployMode: server
 aws:
   regions: [eu-central-1, us-east-1]
-  roleName: NetworkMapReadOnly
+  roleName: NetworkMapReadOnly  # keep it empty ("") for web identity
 accounts:
   - "111111111111"
   - "222222222222"
@@ -88,9 +93,9 @@ memgraph:
 
 | Setting | Value |
 |---|---|
-| `aws.roleName` | The read-only role's name, the same in every account |
-| `serviceAccount.annotations` | For IRSA, `eks.amazonaws.com/role-arn` set to the collector role's ARN |
-| EKS Pod Identity | Leave the annotation out. Associate the role with the service account `kladograph` instead, as in [AWS access](../aws-access.md#set-up-the-roles) |
+| `aws.roleName` | The read-only role's name, the same in every account. Empty for web identity |
+| `serviceAccount.annotations` | For IRSA, `eks.amazonaws.com/role-arn` set to the collector role's ARN. For web identity, the read-only role's ARN |
+| EKS Pod Identity | Leave the annotation out. Associate the role with the service account `kladograph` instead, as in [AWS access](../aws-access.md#set-up-the-roles-for-assume-role) |
 | `accounts` | Required in server mode. Optional in local mode |
 
 See the full example in [server-eks.yaml](examples/server-eks.yaml).
@@ -256,7 +261,7 @@ oauth2-proxy:
 ```
 
 Both need a secret and a few settings. [Authentication](../authentication.md)
-walks through them, and [login-dex-keycloak.yaml](examples/login-dex-keycloak.yaml)
+walks through them, and [server-eks-with-dex-keycloak.yaml](examples/server-eks-with-dex-keycloak.yaml)
 is a full example.
 
 ### Custom resources
@@ -276,20 +281,20 @@ extraObjects:
     metadata:
       name: kladograph
     spec:
+      gateways: [istio-system/ingress-gateway]
       hosts: [kladograph.example.com]
-      gateways: [kladograph]
       http:
         - route:
             - destination:
-                host: '{{ "{{" }} include "kladograph.fullname" . {{ "}}" }}'
+                host: '{{ "{{" }} include "kladograph.fullname" . {{ "}}" }}.{{ "{{" }} .Release.Namespace {{ "}}" }}.svc.cluster.local'
                 port:
                   number: 80
 ```
 
 The destination is the map's Service, `kladograph` on port 80. With the login
-on, route to `kladograph-oauth2-proxy` on port 80 instead, or the route skips the login. To use Istio, see the
-example in [istio.yaml](examples/istio.yaml). It also has the Gateway that the
-route needs.
+on, route to `kladograph-oauth2-proxy` on port 80 instead, or the route skips the login. The route uses an
+Istio Gateway you already run. For a full install with it, see
+[server-eks-with-istio.yaml](examples/server-eks-with-istio.yaml).
 
 ## Private registry or proxy
 
@@ -352,7 +357,6 @@ show under **Warnings** in the toolbar, and
 `helm install` and `helm upgrade` stop with an **error** in these cases:
 
 - An entry in `accounts` is not a quoted 12-digit id.
-- `deployMode` is `server` without `aws.roleName`.
 - `deployMode` is `server` without `accounts` or `existingAccountsConfigMap`.
 - `deployMode` is `local` without `localAws.hostPath`.
 - `deployMode` has an unknown value.
@@ -372,10 +376,10 @@ show under **Warnings** in the toolbar, and
 
 | File | Use |
 |---|---|
-| [server-eks.yaml](examples/server-eks.yaml) | Server mode on Amazon EKS, with the bundled Memgraph and an ingress |
+| [server-eks.yaml](examples/server-eks.yaml) | Server mode on Amazon EKS, with the bundled Memgraph and an nginx ingress you turn on |
+| [server-eks-with-istio.yaml](examples/server-eks-with-istio.yaml) | Server mode on Amazon EKS, exposed through an Istio VirtualService instead of the ingress |
+| [server-eks-with-dex-keycloak.yaml](examples/server-eks-with-dex-keycloak.yaml) | Server mode on Amazon EKS, with a login through Dex and Keycloak in front of the map |
 | [local-kind.yaml](examples/local-kind.yaml) | Local mode on kind, k3d, or minikube |
-| [login-dex-keycloak.yaml](examples/login-dex-keycloak.yaml) | A login with Dex and Keycloak in front of the map |
-| [istio.yaml](examples/istio.yaml) | An Istio Gateway and VirtualService instead of the ingress |
 
 ## Values
 

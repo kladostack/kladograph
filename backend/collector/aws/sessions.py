@@ -8,7 +8,9 @@ Two deploy modes (``DEPLOY_MODE``):
   The collector never starts a login.
 * ``server``: the process identity (EKS IRSA or Pod Identity, an instance
   profile) assumes the read-only role named
-  ``AWS_ROLE_NAME`` in each account, its own account included.
+  ``AWS_ROLE_NAME`` in each account, its own account included. With an empty
+  ``AWS_ROLE_NAME`` (web identity) it assumes nothing and reads only the
+  account its own role is in.
 
 A session that cannot be opened is a :class:`SessionError` with a kind and a
 hint. Neither carries the provider's error text, which can echo request data.
@@ -63,6 +65,8 @@ _LOGIN_CODES = {
 _DENIED_CODES = {"AccessDenied", "AccessDeniedException", "UnauthorizedOperation", "ForbiddenException"}
 _ACCOUNT_ID = re.compile(r"^\d{12}$")
 _ARN_ACCOUNT = re.compile(r"^arn:aws[a-z-]*:iam::(\d{12}):")
+# The role behind an assumed-role identity (IRSA, Pod Identity, instance profile).
+_ASSUMED_ROLE = re.compile(r"^arn:aws[a-z-]*:sts::(\d{12}):assumed-role/([^/]+)/")
 
 
 class SessionError(Exception):
@@ -314,6 +318,8 @@ class ServerSessions:
         self.region = region or None
         self._base = boto3.session.Session(region_name=self.region)
         self._base_account: str | None = None
+        # The role the identity already is, as (account, role name).
+        self._base_role: tuple[str, str] | None = None
         # Remembered for the cycle: without an identity, every account fails alike.
         self._base_error: SessionError | None = None
 
@@ -328,7 +334,10 @@ class ServerSessions:
             raise self._base_error
         if self._base_account is None:
             try:
-                self._base_account = self._base.client("sts").get_caller_identity()["Account"]
+                identity = self._base.client("sts").get_caller_identity()
+                self._base_account = identity["Account"]
+                match = _ASSUMED_ROLE.match(str(identity.get("Arn") or ""))
+                self._base_role = (match.group(1), match.group(2)) if match else None
             except (BotoCoreError, ClientError) as exc:
                 self._base_error = SessionError(
                     "service",
@@ -344,7 +353,14 @@ class ServerSessions:
             self._base_identity()
         except SessionError as exc:
             raise SessionError(account_id, exc.kind, exc.hint) from None
+        if not self.role_name:
+            return self._own_identity(account_id)
         role_arn = self._role_arn(account_id)
+        if self._base_role == (account_id, self.role_name):
+            # Already that role: a role assuming itself needs its own ARN in
+            # its trust policy, which a web identity trust does not have.
+            logger.info("Account %s uses the service identity, already role %s", account_id, role_arn)
+            return AccountSession(self._base, account_id, _resolve_account_alias(self._base) or account_id)
         session = self._assumed(role_arn)
         try:
             session.client("sts").get_caller_identity()
@@ -359,6 +375,19 @@ class ServerSessions:
             raise SessionError(account_id, kind, hint, role_arn, cause=cause) from None
         logger.info("Account %s uses role %s", account_id, role_arn)
         return AccountSession(session, account_id, _resolve_account_alias(session) or account_id)
+
+    def _own_identity(self, account_id: str) -> AccountSession:
+        """Web identity: the service account's role is the read-only role."""
+        if account_id != self._base_account:
+            raise SessionError(
+                account_id,
+                DENIED,
+                f"with no role name set, the collector reads only account {self._base_account}, "
+                "the one its service account role is in; set the role name to assume a role "
+                "in other accounts",
+            )
+        logger.info("Account %s uses the service identity directly", account_id)
+        return AccountSession(self._base, account_id, _resolve_account_alias(self._base) or account_id)
 
     def _assumed(self, role_arn: str) -> boto3.session.Session:
         sts = self._base.client("sts")
@@ -393,8 +422,6 @@ def make_sessions(
     if mode == DEPLOY_SERVER:
         if accounts is None:
             raise SystemExit("Server mode needs an accounts file (ACCOUNTS_FILE)")
-        if not role_name:
-            raise SystemExit("Server mode needs AWS_ROLE_NAME, the role to assume in each account")
         return ServerSessions(accounts, role_name, region)
     if mode != DEPLOY_LOCAL:
         raise SystemExit(f"Unknown deploy mode {mode!r}; use local or server")

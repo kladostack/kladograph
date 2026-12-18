@@ -425,7 +425,8 @@ else:
 ```
 
 How an account is opened is not in the file. Local mode finds its profile in
-the AWS config file, and server mode assumes `AWS_ROLE_NAME` in it.
+the AWS config file, and server mode assumes `AWS_ROLE_NAME` in it. With an
+empty `AWS_ROLE_NAME`, server mode reads only the account of its own role.
 
 Each id must already have sample files from `--dump`. A missing account
 aborts before any database write. The command does not call AWS. It builds
