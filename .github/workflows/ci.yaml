@@ -204,8 +204,9 @@ jobs:
           ex=doc/install/helm/examples
           helm lint "$CHART_DIR" -f "$ex/server-eks.yaml"
           helm lint "$CHART_DIR" -f "$ex/local-kind.yaml"
-          helm lint "$CHART_DIR" -f "$ex/server-eks.yaml" -f "$ex/login-dex-keycloak.yaml"
-          helm lint "$CHART_DIR" -f "$ex/server-eks.yaml" -f "$ex/istio.yaml"
+          helm lint "$CHART_DIR" -f "$ex/server-eks-with-dex-keycloak.yaml"
+          helm lint "$CHART_DIR" -f "$ex/server-eks-with-istio.yaml"
+          helm lint "$CHART_DIR" -f "$ex/server-eks.yaml" --set aws.roleName=""
           if helm template t "$CHART_DIR" -f "$ex/local-kind.yaml" --set collector.mode=dump >/dev/null 2>&1; then
             echo "::error::an install must refuse the removed collector.mode dump"; exit 1
           fi

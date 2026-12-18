@@ -73,9 +73,10 @@ changing them. The map counts as exposed when the chart's ingress is on, when
 - The collector, the API, and the map run as non-root users with every
   capability dropped. The collector and the API also have a read-only root
   filesystem.
-- A NetworkPolicy lets only the API and the collector reach the bundled
-  Memgraph. It takes effect where the cluster's network plugin enforces
-  NetworkPolicies. `memgraph.networkPolicy.enabled: false` removes it. An
+- `memgraph.networkPolicy.enabled: true` adds a NetworkPolicy that lets only
+  the API and the collector reach the bundled Memgraph. It takes effect where
+  the cluster's network plugin enforces NetworkPolicies. It is off by
+  default. An
   external Memgraph needs its own login, set with `memgraph.existingSecret`.
 - The bundled Memgraph, started by `memgraph.deploy`, runs as Memgraph's own
   user. Before it starts, a short init container runs as root to hand the data

@@ -228,8 +228,7 @@ def test_server_assumes_the_one_role_name_in_every_account() -> None:
 def test_server_mode_needs_an_accounts_file() -> None:
     with pytest.raises(SystemExit):
         sess.make_sessions("server", None, role_name="NetworkMapReadOnly")
-    with pytest.raises(SystemExit, match="AWS_ROLE_NAME"):
-        sess.make_sessions("server", ["111111111111"], role_name="")
+    assert sess.make_sessions("server", ["111111111111"], role_name="").role_name == ""
     with pytest.raises(SystemExit):
         sess.make_sessions("cloud", None)
 
@@ -259,3 +258,62 @@ def test_server_checks_its_own_identity_once(monkeypatch) -> None:
         assert exc.value.kind == NEEDS_LOGIN
         assert exc.value.account_id == account_id
     assert len(calls) == 1
+
+
+def _server_with_identity(arn: str) -> tuple[sess.ServerSessions, list[str]]:
+    server = sess.ServerSessions.__new__(sess.ServerSessions)
+    server.accounts = ["111111111111", "222222222222"]
+    server.role_name = "Example"
+    server.region = None
+    server._base_account = None
+    server._base_role = None
+    server._base_error = None
+    assumed: list[str] = []
+
+    class Sts:
+        def get_caller_identity(self):
+            return {"Account": "111111111111", "Arn": arn}
+
+    class Base:
+        def client(self, _name):
+            return Sts()
+
+    server._base = Base()
+    server._assumed = lambda role_arn: (assumed.append(role_arn), Base())[1]
+    return server, assumed
+
+
+def test_server_uses_its_own_identity_when_it_already_is_the_role(monkeypatch) -> None:
+    monkeypatch.setattr(sess, "_resolve_account_alias", lambda _s: "")
+    server, assumed = _server_with_identity(
+        "arn:aws:sts::111111111111:assumed-role/Example/botocore-session-1"
+    )
+    own = server.session_for("111111111111")
+    assert own.boto_session is server._base
+    assert assumed == []
+    server.session_for("222222222222")
+    assert assumed == ["arn:aws:iam::222222222222:role/Example"]
+
+
+def test_server_assumes_the_role_when_the_identity_is_another_role(monkeypatch) -> None:
+    monkeypatch.setattr(sess, "_resolve_account_alias", lambda _s: "")
+    server, assumed = _server_with_identity(
+        "arn:aws:sts::111111111111:assumed-role/kladograph-collector/botocore-session-1"
+    )
+    server.session_for("111111111111")
+    assert assumed == ["arn:aws:iam::111111111111:role/Example"]
+
+
+def test_server_with_no_role_name_reads_only_its_own_account(monkeypatch) -> None:
+    monkeypatch.setattr(sess, "_resolve_account_alias", lambda _s: "")
+    server, assumed = _server_with_identity(
+        "arn:aws:sts::111111111111:assumed-role/ExampleReadOnly/botocore-session-1"
+    )
+    server.role_name = ""
+    own = server.session_for("111111111111")
+    assert own.boto_session is server._base
+    with pytest.raises(SessionError) as exc:
+        server.session_for("222222222222")
+    assert exc.value.kind == sess.DENIED
+    assert "111111111111" in exc.value.hint
+    assert assumed == []

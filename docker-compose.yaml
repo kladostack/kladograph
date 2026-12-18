@@ -51,7 +51,7 @@ services:
       DEPLOY_MODE: ${DEPLOY_MODE:-local}
       SCAN_INTERVAL_SECONDS: ${SCAN_INTERVAL_SECONDS:-10800}
       AWS_PROFILE: ${AWS_PROFILE:-}
-      AWS_ROLE_NAME: ${AWS_ROLE_NAME:-NetworkMapReadOnly}
+      AWS_ROLE_NAME: ${AWS_ROLE_NAME-NetworkMapReadOnly}
       AWS_SSO_LOGIN_WAIT_SECONDS: ${AWS_SSO_LOGIN_WAIT_SECONDS:-600}
     volumes:
       # Read only: the collector keeps SSO tokens in its own sso-cache volume.

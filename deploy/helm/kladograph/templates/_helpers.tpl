@@ -106,9 +106,6 @@ extraObjects, or a Service that is not ClusterIP. */}}
 {{- if and (eq .Values.deployMode "local") (not .Values.localAws.hostPath) -}}
 {{- fail "deployMode local needs localAws.hostPath (the node path of your AWS config directory)" -}}
 {{- end -}}
-{{- if and (eq .Values.deployMode "server") (not .Values.aws.roleName) -}}
-{{- fail "deployMode server needs aws.roleName (the role assumed in every account)" -}}
-{{- end -}}
 {{- range .Values.accounts }}
 {{- if not (regexMatch "^[0-9]{12}$" (toString .)) -}}
 {{- fail (printf "accounts: %v is not a 12-digit account id (quote it)" .) -}}

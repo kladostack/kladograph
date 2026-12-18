@@ -50,7 +50,7 @@ def parse_accounts(text: str, source: str = "accounts file") -> list[str]:
     return ids
 
 
-def load_accounts(path: Path) -> list[str]:
+def load_accounts(path: Path, *, allow_empty: bool = False) -> list[str]:
     if not path.is_file():
         raise AccountListError(f"Account list not found: {path}")
     try:
@@ -58,6 +58,6 @@ def load_accounts(path: Path) -> list[str]:
     except OSError as exc:
         raise AccountListError(f"Cannot read account list {path}: {type(exc).__name__}") from None
     ids = parse_accounts(text, str(path))
-    if not ids:
+    if not ids and not allow_empty:
         raise AccountListError(f"No accounts in {path}")
     return ids

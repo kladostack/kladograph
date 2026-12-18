@@ -1,5 +1,5 @@
 # Server mode on Amazon EKS. The collector role assumes NetworkMapReadOnly in
-# every listed account. Create both roles first, as in doc/install/aws-access.md.
+# every listed account. Create the roles first, as in doc/install/aws-access.md.
 #
 #   helm install kladograph oci://ghcr.io/kladostack/charts/kladograph \
 #     -n kladograph --create-namespace -f server-eks.yaml
@@ -7,6 +7,9 @@ deployMode: server
 
 aws:
   regions: [eu-central-1, us-east-1]
+  # The read-only role assumed in every listed account. Keep it empty ("")
+  # for web identity, where the annotated role below is itself the read-only
+  # role and only its own account is collected.
   roleName: NetworkMapReadOnly
 
 accounts:
@@ -17,18 +20,23 @@ accounts:
 serviceAccount:
   annotations:
     # IRSA. With EKS Pod Identity, leave this out and create the association.
+    # For web identity, the read-only role's ARN instead.
     eks.amazonaws.com/role-arn: arn:aws:iam::111111111111:role/kladograph-collector
 
 memgraph:
   deploy: true
   persistence:
     enabled: true
+  networkPolicy:
+    # Admit only the API and the collector. Needs a plugin that enforces it.
+    enabled: false
 
-# With an ingress and no login in front, the settings open read only. Turn
-# on oauth2-proxy as in doc/install/authentication.md, or restrict
-# /api/settings/ at the ingress and set api.settingsWrites: true.
+# The map is not exposed until you turn this on. With an ingress and no login
+# in front, the settings open read only. Turn on oauth2-proxy as in
+# doc/install/authentication.md, or restrict /api/settings/ at the ingress and
+# set api.settingsWrites: true.
 ingress:
-  enabled: true
+  enabled: false
   className: nginx
   hosts:
     - host: kladograph.example.com

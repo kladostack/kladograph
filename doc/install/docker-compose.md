@@ -36,8 +36,9 @@ to `http://api:8000`. Compose sets these for you.
    cd kladograph
    ```
 
-2. Create `deploy/config/accounts.yaml` with the ids of the accounts to
-   collect, one quoted id per line. The file is not committed.
+2. Optional in local mode. Create `deploy/config/accounts.yaml` with the
+   ids of the accounts to collect, one quoted id per line. The file is not
+   committed.
 
    ```yaml
    - "111111111111"
@@ -45,8 +46,11 @@ to `http://api:8000`. Compose sets these for you.
    # add one line per account
    ```
 
-   Without the file, local mode collects only the account of your default
-   profile, or of `AWS_PROFILE`.
+   Without the file, or with no ids in it, local mode collects only the
+   account of `AWS_PROFILE` when you set it. Otherwise it collects the
+   account of your default profile, or every account in your AWS config
+   when the default profile has no credentials. See
+   [AWS access](aws-access.md#how-each-account-finds-its-profile).
 
 3. Start the stack. It runs the latest release, never a dev build:
 
@@ -83,10 +87,10 @@ Set these in the shell, or in a `.env` file next to `docker-compose.yaml`:
 | `KLADOGRAPH_UID`, `KLADOGRAPH_GID` | `1000` | The user and group the collector runs as. It must be able to read `~/.aws`. Set them with `$(id -u)` and `$(id -g)`. |
 | `AWS_CONFIG_DIR` | `~/.aws` | The AWS config folder, mounted read only into the collector. |
 | `AWS_REGIONS` | `eu-central-1` | Comma-separated regions to collect. |
-| `AWS_PROFILE` | empty | Local mode with no account list. The profile whose account is collected. |
+| `AWS_PROFILE` | empty | Local mode with no account list, or one with no ids. The only profile whose account is collected. |
 | `AWS_SSO_LOGIN_WAIT_SECONDS` | `600` | Seconds a cycle waits for a sign-in from the map. `0` turns it off. |
 | `DEPLOY_MODE` | `local` | `local` or `server`. [AWS access](aws-access.md) explains both. |
-| `AWS_ROLE_NAME` | `NetworkMapReadOnly` | Server mode. The read-only role assumed in every account. |
+| `AWS_ROLE_NAME` | `NetworkMapReadOnly` | Server mode. The read-only role assumed in every account. Set it empty to read only the account of the collector's own role. |
 | `SCAN_INTERVAL_SECONDS` | `10800` | Seconds between collections. `0` means manual, so the collector waits for **Collect now** in the map. |
 | `KLADOGRAPH_VERSION` | `latest` | The release to run, for both images. `dev` with `--build` builds from the checkout. |
 | `KLADOGRAPH_REGISTRY` | `ghcr.io/kladostack` | Where both images are pulled from. Set it to your registry mirror or proxy. |

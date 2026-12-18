@@ -2,8 +2,9 @@
 # doc/install/helm/README.md is generated from the "# --" comments in this file.
 
 # -- Where the collector gets AWS credentials. With `server`, the service
-# account's IAM role assumes `aws.roleName` in every listed account, through
-# EKS IRSA or Pod Identity. With `local`, the collector reads the AWS config
+# account's IAM role, through EKS IRSA or Pod Identity, assumes `aws.roleName`
+# in every listed account, or reads its own account when `aws.roleName` is
+# empty. With `local`, the collector reads the AWS config
 # folder mounted from the node, as set in `localAws`. Use `local` for a
 # cluster on your own machine.
 deployMode: server
@@ -42,7 +43,9 @@ aws:
   # -- Server mode. The read-only role assumed in every listed account.
   # Create it with this name in each account, with the policies in
   # `deploy/iam/`, or name an existing role that already has those
-  # permissions.
+  # permissions. Keep it empty for web identity, where the service account's
+  # role is itself the read-only role. The collector then reads only the
+  # account that role is in.
   roleName: NetworkMapReadOnly
   # -- Local mode with no `accounts`. The profile whose account is collected.
   # Empty means the default profile, or every account in your AWS config when
@@ -112,7 +115,8 @@ serviceAccount:
   # @default -- the release full name
   name: ""
   # -- Service account annotations. For EKS IRSA, set
-  # `eks.amazonaws.com/role-arn` to the collector role's ARN. EKS Pod
+  # `eks.amazonaws.com/role-arn` to the collector role's ARN, or to the
+  # read-only role's ARN for web identity. EKS Pod
   # Identity needs no annotation, so associate the service account instead.
   annotations: {}
   # -- Service account labels.
@@ -145,7 +149,7 @@ memgraph:
     # -- Let only the API and the collector reach the bundled Memgraph. It
     # takes effect where the cluster's network plugin enforces
     # NetworkPolicies.
-    enabled: true
+    enabled: false
   persistence:
     # -- Keep the bundled Memgraph's data on a volume. Without it, the map's
     # settings are lost when the pod restarts.

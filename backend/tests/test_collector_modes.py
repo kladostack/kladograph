@@ -160,3 +160,20 @@ def test_progress_publishes_the_finished_listed_accounts(monkeypatch):
         while not published and time.monotonic() < deadline:
             time.sleep(0.01)
     assert published == [1]
+
+
+@pytest.mark.parametrize("text", ["", "# add one line per account\n", "[]\n"])
+def test_a_local_account_list_with_no_ids_uses_the_aws_config(monkeypatch, tmp_path, text):
+    path = tmp_path / "accounts.yaml"
+    path.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(modes, "accounts_file", lambda: path)
+    assert modes._accounts(required=False) is None
+    with pytest.raises(SystemExit, match="No accounts"):
+        modes._accounts(required=True)
+
+
+def test_a_local_account_list_with_ids_is_used(monkeypatch, tmp_path):
+    path = tmp_path / "accounts.yaml"
+    path.write_text('- "111111111111"\n', encoding="utf-8")
+    monkeypatch.setattr(modes, "accounts_file", lambda: path)
+    assert modes._accounts(required=False) == ["111111111111"]

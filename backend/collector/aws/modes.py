@@ -39,10 +39,15 @@ PROGRESS_SECONDS = 5.0
 
 
 def _accounts(*, required: bool) -> list[str] | None:
-    """The accounts file. Without one, a local run uses the AWS config."""
+    """The accounts file. Without one, or with no ids in it, a local run uses
+    the AWS config."""
     path = accounts_file()
     if path.is_file() or required:
-        return load_accounts(path)
+        ids = load_accounts(path, allow_empty=not required)
+        if ids:
+            return ids
+        logger.info("No accounts in %s; taking the account(s) from the AWS config", path)
+        return None
     logger.info("No accounts file at %s; taking the account(s) from the AWS config", path)
     return None
 
