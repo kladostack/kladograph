@@ -18,6 +18,7 @@ hint. Neither carries the provider's error text, which can echo request data.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import boto3
 import botocore.session
@@ -411,6 +412,15 @@ class ServerSessions:
         return boto3.session.Session(botocore_session=core, region_name=self.region)
 
 
+def _drop_empty_profile_env() -> None:
+    """An empty ``AWS_PROFILE`` means no profile. botocore reads it as a
+    profile named "", which does not exist. Compose passes it empty when the
+    user sets none."""
+    for name in ("AWS_PROFILE", "AWS_DEFAULT_PROFILE"):
+        if name in os.environ and not os.environ[name].strip():
+            del os.environ[name]
+
+
 def make_sessions(
     mode: str,
     accounts: list[str] | None,
@@ -419,6 +429,7 @@ def make_sessions(
     region: str = "",
     role_name: str = "",
 ) -> LocalSessions | ServerSessions:
+    _drop_empty_profile_env()
     if mode == DEPLOY_SERVER:
         if accounts is None:
             raise SystemExit("Server mode needs an accounts file (ACCOUNTS_FILE)")

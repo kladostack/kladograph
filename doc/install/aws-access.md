@@ -55,7 +55,8 @@ opens is skipped, and the toolbar lists it under **Info** as
 Transit Gateway, the toolbar also shows the warning
 **Shared Transit Gateway without its owner**.
 
-With no account list, the collector uses the first of these that applies:
+With no account list, or a list with no ids in it, the collector uses the
+first of these that applies:
 
 1. The profile you choose with `AWS_PROFILE`, which is `aws.profile` in Helm.
    Only its account is collected.

@@ -104,3 +104,15 @@ def test_default_profile_without_a_sign_in_still_needs_a_login(aws_config: Path)
     error = _error()
     assert error.kind == NEEDS_LOGIN
     assert "aws sso login" in error.hint
+
+
+def test_an_empty_aws_profile_as_compose_passes_it_is_no_profile(aws_config: Path, monkeypatch) -> None:
+    import os
+
+    from collector.aws.sessions import make_sessions
+
+    _two_accounts(aws_config)
+    monkeypatch.setenv("AWS_PROFILE", "")
+    sessions = make_sessions("local", None, profile="")
+    assert "AWS_PROFILE" not in os.environ
+    assert sessions.account_ids() == ["111111111111", "222222222222"]

@@ -19,8 +19,8 @@ per line, and nothing else:
 - The order does not matter. Owners of shared Transit Gateways are always
   collected first.
 - The collector reads the list again every cycle.
-- The list is required in server mode. In local mode, without a list, the
-  collector collects the account of `AWS_PROFILE` or of the default profile.
+- The list is required in server mode. In local mode, without a list or
+  with a list that holds no ids, the collector collects the account of `AWS_PROFILE` or of the default profile.
   With neither, it collects every account in your AWS config. See
   [AWS access](../install/aws-access.md#how-each-account-finds-its-profile).
 

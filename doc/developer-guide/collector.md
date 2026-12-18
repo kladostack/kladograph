@@ -131,7 +131,7 @@ found by the layer that can still see the problem.
 | Kind | Found by | When |
 |---|---|---|
 | `all-accounts-failed` | Collector | A cycle had accounts and opened none of them |
-| `account-list-invalid` | Collector | A timed cycle found the account list missing, unreadable, empty, or invalid. A one-shot run still exits |
+| `account-list-invalid` | Collector | A timed cycle found the account list missing, unreadable, empty, or invalid. In local mode a missing or empty list is not a problem, because the AWS config is used then. A one-shot run still exits |
 | `scan-not-saved` | Collector | A graph write raised during the cycle |
 | `scan-crashed` | Collector | A timed cycle ended on an unexpected error. `record_crash` keeps the last status and adds the alert |
 | `collector-stalled` | Status read | `finishedAt` is older than `intervalSeconds` plus five minutes, `STALL_GRACE_MS`, with no sign-in pending, no cycle running, and the schedule on auto. The next cycle starts within one interval of the last finish, and a running one is marked, so a long cycle never reads as a stall |
