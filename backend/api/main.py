@@ -52,7 +52,7 @@ async def _lifespan(_app: FastAPI):
     memgraph.close_driver()
 
 
-app = FastAPI(title="Network Topology API", version="0.2.0", lifespan=_lifespan)
+app = FastAPI(title="Network Topology API", version="0.3.0", lifespan=_lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
