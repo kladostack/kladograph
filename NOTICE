@@ -6,3 +6,7 @@ LICENSE file.
 
 It includes icons from Tabler Icons (https://tabler.io/icons), licensed under
 the MIT License.
+
+The web map includes fonts under the SIL Open Font License 1.1 and libraries
+under the MIT License. Their notices and license texts are in
+frontend/public/THIRD-PARTY-LICENSES.txt.

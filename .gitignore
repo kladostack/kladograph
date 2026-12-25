@@ -34,7 +34,7 @@ deploy/helm/kladograph/charts/
 
 # Personal agent setup. AGENTS.md and CLAUDE.md are the shared guide; these
 # stay on each contributor's machine.
-AGENTS.local.md
+AGENTS.*.md
 .claude/
 .cursor/
 .agents/
