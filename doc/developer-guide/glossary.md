@@ -24,7 +24,9 @@ Terms that only one cloud has are on that provider's page under
 | Acknowledge | Marking a notice as seen, per browser. It lowers the field's count. An acknowledged info is removed, and an acknowledged error or warning stays listed until its cause is resolved. | `acknowledge`, `pruneAcks`, localStorage `kladograph-acknowledged` |
 | Sign-in needed | The warning shown while the collector waits for an SSO sign-in started from the map. The Notices button pulses, the browser tab is marked, and the window shows the link and code. | `.tb-notices-btn.is-urgent`, `useTabAttention`, `pendingLogins` |
 | Backbone search | The toolbar field that finds accounts. It lists nothing until two characters are typed, and a pick opens that account's detailed view. On the overview, the text marks the matching account cards with search marks. Its list is a command menu, with the typed characters marked in the search green and keys in the footer. Ctrl K or Cmd K focuses it. | `TgwSearch.tsx` on AWS |
-| Left menu | The left side panel, with the provider, layout, filter, documentation, and settings icons. | `SideMenu.tsx` |
+| Empty map | What covers the main window while there is nothing to draw. It is a loading animation, or the reason the loading ended. | `EmptyMap.tsx`, `emptyMap.ts` |
+| Shortcuts window | Titled **Keyboard and mouse shortcuts** on the screen. The modal that lists keys and gestures, the view on screen first. | `ShortcutsModal.tsx`, `shortcuts.ts` |
+| Left menu | The left side panel, with the provider, layout, filter, shortcuts, documentation, and settings icons. | `SideMenu.tsx` |
 | Detail window | Titled **Resource Detail** on the screen. Shows the current selection. Also called the detailed menu. Docked, it is a dark-glass console readout over the canvas's top-right corner, and its title bar is always shown. Hold Alt to see and click through it, or roll it up. Expanded, it is centred at the settings window's size, with the same glass. A selection behind the rolled-up bar lights its edge and dots its chevron. | `InfoPanel.tsx`, `detail-window`, `is-docked`, `is-center` |
 | Icon column | The 56px strip of icons on the left menu's window edge. A closed menu is only this column. | `menu-icons` |
 | Pane | The card an icon of the left menu opens over the canvas. | |
@@ -139,7 +141,7 @@ Terms that only one cloud has are on that provider's page under
 | Card colour rule | Per level and tier, whether an account or region card darkens on hover, and keeps that colour after a click. | `GlobalViewCardColorRule` |
 | Protected route rule | Per level, tier, and event, whether a hover or a click lights the start objects' protected routes and protection rings, and whether a hover shows them over a held click. | `GlobalViewProtectedRouteRule` |
 | Region route | The route an ingress region card lights as a whole. It runs out of the card along its top-right object's lead, to the backbone objects of the revealing tier. | `ingressRegionRouteId` |
-| Map manual | Titled **Controls & Legend** on the screen. The window in the screen's bottom-right corner, on the dynamic map only, that explains routes, traffic, objects, and shortcuts. It rolls up and down and expands like the detail window. | `MapManual`, `mapManual.ts` |
+| Map manual | Titled **Legend** on the screen. The window in the screen's bottom-right corner, on the dynamic map only, that explains routes, traffic, and objects. It rolls up and down and expands like the detail window. | `MapManual`, `mapManual.ts` |
 | Held lit | What a click lit. It stays after the pointer leaves, until Escape, another click, or a click outside when the card lit rule says so. | `heldLitRef` |
 
 ### Wiring

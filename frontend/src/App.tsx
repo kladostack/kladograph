@@ -18,14 +18,19 @@ import {
   saveSelection,
   type FilterSelection,
 } from "./filters";
-import { buildAccountList, buildAccountSearchList, splitElements, toElements } from "./providers/aws/graphModel";
+import { buildAccountList, buildAccountSearchList, hasResources, splitElements, toElements } from "./providers/aws/graphModel";
 import { applyFont, DEFAULT_FONT as DEFAULT_FONT_ID, fontStack, initialFont, loadFont, type FontId } from "./font";
 import { applyTheme, initialTheme, type Theme } from "./theme";
 import { applyDetailAlpha, initialDetailAlpha } from "./detailWindow";
 import type { CollectorStatus, FilterCategory, Graph } from "./types";
 import { DEFAULT_PROVIDER, PROVIDERS, type ProviderId } from "./providers";
 import { closeSettings, isSettingsRoute, openSettings, useHashRoute } from "./router";
-import { DEFAULT_TOPOLOGY_MODE, type TopologyMode } from "./topology";
+import { DEFAULT_TOPOLOGY_MODE, topologyModesFor, type TopologyMode } from "./topology";
+import { emptyPhase, PHASE_LIMIT_MS, type EmptyPhase } from "./emptyMap";
+import EmptyMap from "./components/EmptyMap";
+import ShortcutsModal from "./components/ShortcutsModal";
+import { isTyping, keyAction, shortcutGroups } from "./shortcuts";
+import { AWS_SHORTCUTS } from "./providers/aws/shortcuts";
 import Toolbar, { type SyncLabel } from "./components/Toolbar";
 import CollectControl from "./components/CollectControl";
 import type { Schedule } from "./collectControl";
@@ -37,6 +42,8 @@ import {
   NO_APP_ISSUES,
   buildNotices,
   countByLevel,
+  firstOpenLevel,
+  isAcked,
   loadAcks,
   pruneAcks,
   stampNotices,
@@ -90,6 +97,8 @@ export default function App() {
   const [noticeLevel, setNoticeLevel] = useState<NoticeLevel | null>(null);
   const [docsOpen, setDocsOpen] = useState(false);
   const closeDocs = useCallback(() => setDocsOpen(false), []);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
   // Our own loads that failed. They are notices, never toolbar text.
   const [appIssues, setAppIssues] = useState<AppIssues>(NO_APP_ISSUES);
   const setIssue = useCallback(
@@ -108,8 +117,27 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [provider, setProvider] = useState<ProviderId>(DEFAULT_PROVIDER);
   const [topologyMode, setTopologyMode] = useState<TopologyMode>(DEFAULT_TOPOLOGY_MODE);
+  const goTo = useCallback((mode: TopologyMode) => {
+    // The canvas goes away with the map, and the account it had open with it.
+    if (mode !== "dynamic") setFocusedAccount(null);
+    setTopologyMode(mode);
+  }, []);
   // The left menu starts collapsed: the default view favours maximum canvas.
   const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat) return;
+      const blocked = isTyping(e.target) || document.querySelector('[aria-modal="true"]') !== null;
+      const action = keyAction(e, topologyModesFor(provider), blocked);
+      if (!action) return;
+      e.preventDefault();
+      setMenuOpen(false);
+      if (action === "shortcuts") setShortcutsOpen(true);
+      else goTo(action.go);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [provider, goTo]);
   const [detailAlpha, setDetailAlpha] = useState(() => {
     const a = initialDetailAlpha();
     applyDetailAlpha(a, false);
@@ -439,9 +467,34 @@ export default function App() {
     () => collectorProblems(collectorStatus, { apiDown, streamDown }),
     [collectorStatus, apiDown, streamDown],
   );
+  // While there is nothing to draw, the main window says why. The first
+  // animation to run out of time ends: a load that never answers is an error.
+  const drawn = isDynamic ? elements.length > 0 : !!graph && hasResources(graph);
+  const basePhase = useMemo(
+    () =>
+      emptyPhase({
+        drawn,
+        graphLoaded: graph !== null,
+        statusKnown: statusSettled,
+        status: collectorStatus,
+        notices: buildNotices(problems, appIssues),
+      }),
+    [drawn, graph, statusSettled, collectorStatus, problems, appIssues],
+  );
+  const [expired, setExpired] = useState<EmptyPhase | null>(null);
+  useEffect(() => {
+    setExpired(null);
+    const limit = basePhase && PHASE_LIMIT_MS[basePhase];
+    if (!limit) return;
+    const timer = window.setTimeout(() => setExpired(basePhase), limit);
+    return () => window.clearTimeout(timer);
+  }, [basePhase]);
+  const slow = basePhase === "loading" && expired === "loading";
+  const phase: EmptyPhase | null = slow ? "problem" : basePhase === "waiting" && expired === "waiting" ? "idle" : basePhase;
   // A stall is only known by asking again, and a broken service is asked
   // more often so the alert clears soon after it is fixed.
-  const urgentPoll = problems.critical.length > 0;
+  // An empty map asks often too, so a lost database does not leave it loading.
+  const urgentPoll = problems.critical.length > 0 || basePhase !== null;
   useEffect(() => {
     let current = true;
     const timer = setInterval(
@@ -457,8 +510,8 @@ export default function App() {
   // Notice id -> when this browser first saw it, for notices with no reported time.
   const noticeSeenRef = useRef(new Map<string, number>());
   const notices = useMemo(
-    () => stampNotices(buildNotices(problems, appIssues, untagged), noticeSeenRef.current, Date.now()),
-    [problems, appIssues, untagged],
+    () => stampNotices(buildNotices(problems, { ...appIssues, slow }, untagged), noticeSeenRef.current, Date.now()),
+    [problems, appIssues, slow, untagged],
   );
   // Acknowledgements are per browser. One whose notice is gone is dropped,
   // so the same problem coming back counts again. Only once the status has
@@ -520,6 +573,21 @@ export default function App() {
   useEffect(() => {
     if (pendingKey) setNoticeLevel("warning");
   }, [pendingKey]);
+
+  // With nothing on the map, an error opens the status window: once per
+  // problem, and not for one the reader has acknowledged.
+  const problem = phase === "problem" ? notices.find((n) => n.level === "error") : undefined;
+  const openError = notices.some((n) => n.level === "error" && !isAcked(n, acked));
+  const problemShown = useRef(false);
+  useEffect(() => {
+    if (phase !== "problem") {
+      problemShown.current = false;
+      return;
+    }
+    if (!openError || problemShown.current) return;
+    problemShown.current = true;
+    setNoticeLevel("error");
+  }, [phase, openError]);
 
   // The accounts the filter leaves in the shared transit gateway tier. The
   // set keeps its identity while the ticks are unchanged, so the canvas only
@@ -670,7 +738,7 @@ export default function App() {
           provider={provider}
           onProviderChange={setProvider}
           topologyMode={topologyMode}
-          onTopologyModeChange={setTopologyMode}
+          onTopologyModeChange={goTo}
           open={menuOpen}
           onOpenChange={setMenuOpen}
           filters={filters}
@@ -680,6 +748,7 @@ export default function App() {
           filterSummary={filterSummary}
           onManageFilters={() => openSettings("settings/categories")}
           onOpenDocs={() => setDocsOpen(true)}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
           onOpenSettings={() => openSettings("settings/general")}
         />
         {isStatic ? (
@@ -687,8 +756,8 @@ export default function App() {
             <ExplorerView
               ref={staticRef}
               space={isIpam ? "ipam" : "tree"}
-              onShowInTree={() => setTopologyMode("static")}
-              onBackToIpam={() => setTopologyMode("ipam")}
+              onShowInTree={() => goTo("static")}
+              onBackToIpam={() => goTo("ipam")}
               graph={graph}
               query={explorerQuery}
               onQueryChange={setExplorerQuery}
@@ -729,6 +798,14 @@ export default function App() {
         )}
         {isDynamic && (
           <MapManual sections={manualSections} paused={inSettings} raised={!!ingressMap} onCenterChange={setManualCenter} />
+        )}
+        {phase && (
+          <EmptyMap
+            phase={phase}
+            cycle={collectorStatus?.cycle}
+            problem={problem}
+            onOpenNotices={() => setNoticeLevel(problem ? "error" : firstOpenLevel(noticeCounts))}
+          />
         )}
         {ingressMap && (
           <IngressMapModal target={ingressMap} theme={theme} routeColors={routeColors} font={boardFont} onSelect={handleSelect} onClose={closeIngressMap} />
@@ -776,6 +853,9 @@ export default function App() {
       />
     )}
     {docsOpen && <DocsModal onClose={closeDocs} />}
+    {shortcutsOpen && (
+      <ShortcutsModal groups={shortcutGroups(topologyMode, topologyModesFor(provider), AWS_SHORTCUTS)} onClose={closeShortcuts} />
+    )}
     {noticeLevel && (
       <NoticesModal
         notices={notices}

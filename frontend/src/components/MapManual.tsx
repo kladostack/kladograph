@@ -7,7 +7,7 @@ import { BookGlyph } from "./glyphs";
 import type { ManualSection, ManualSwatch } from "../providers/aws/mapManual";
 
 interface Props {
-  // The provider's manual: routes, traffic, objects, shortcuts.
+  // The provider's manual: routes, traffic, objects.
   sections: ManualSection[];
   // The settings window is open: its keys are its own.
   paused?: boolean;
@@ -17,7 +17,7 @@ interface Props {
   raised?: boolean;
 }
 
-// The map manual, titled "Controls & Legend": the detail window's glass in the canvas's bottom-right
+// The map manual, titled "Legend": the detail window's glass in the canvas's bottom-right
 // corner, in every view. Its title bar always shows; a click on it rolls the
 // manual up or down, and the reader's choice is kept. Expand opens it in the
 // middle of the screen over the scrim; Escape docks it, then rolls it up. Holding Alt
@@ -71,7 +71,7 @@ export default function MapManual({ sections, paused = false, onCenterChange, ra
   if (raised) classes.push("is-raised");
 
   const window_ = (
-    <aside className={classes.join(" ")} aria-label="Controls & Legend" onPointerDown={raise}>
+    <aside className={classes.join(" ")} aria-label="Legend" onPointerDown={raise}>
       <div className="detail-window-head">
         <button
           type="button"
@@ -85,7 +85,7 @@ export default function MapManual({ sections, paused = false, onCenterChange, ra
             <BookGlyph />
           </span>
           <span className="detail-window-names">
-            <span className="panel-title">Controls &amp; Legend</span>
+            <span className="panel-title">Legend</span>
           </span>
         </button>
         <button
@@ -151,12 +151,6 @@ export default function MapManual({ sections, paused = false, onCenterChange, ra
                         <Swatch s={r.swatch} />
                       ) : r.icon ? (
                         <img src={r.icon} alt="" />
-                      ) : r.keys ? (
-                        r.keys.map((k) => (
-                          <kbd key={k} className="map-manual-key">
-                            {k}
-                          </kbd>
-                        ))
                       ) : null}
                     </span>
                     <span className="map-manual-text">

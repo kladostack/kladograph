@@ -77,7 +77,7 @@ You can also pick the account in the toolbar search. **Show all** returns to the
 ## Route highlights
 
 Lines are grey wiring until something is hovered or clicked. Then the path
-lights. Every kind of line is also in **Controls & Legend**.
+lights. Every kind of line is also in the **Legend**.
 
 | Line | Looks like | Means |
 |---|---|---|
@@ -93,9 +93,10 @@ The hovered or selected object has the strongest colour. Other objects on its
 path are lighter, and a peered VPC lighter still. Route colours can be changed
 in Settings, under General.
 
-## Controls & Legend
+## Legend
 
-**Controls & Legend**, at the bottom right, explains every line, colour, object, and
-shortcut. Expand it to read it in the middle of the screen.
+The **Legend**, at the bottom right, explains every line, colour, and object.
+Expand it to read it in the middle of the screen. The keys and mouse controls
+are in [Keyboard and mouse shortcuts](README.md#moving-around).
 
-![Controls & Legend](images/map-manual.png)
+![Legend](images/map-manual.png)

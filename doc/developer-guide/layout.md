@@ -15,6 +15,26 @@ dynamic canvas are model pixels. Fit scales those pixels so every visible
 object is on screen. A reserved strip or an uneven margin is that provider's
 placement, on its page under [layout/](layout/).
 
+## Empty map
+
+While a view has nothing to draw, a cover fills the main window right of the
+left menu's icons. The toolbar, the left menu, and the detail window stay in
+reach. The product mark's tree is in the middle, with a title and a note under
+it. A map that already has data keeps its board skeleton, because the cover
+waits a little over a second before it appears on a load.
+
+| State | When | Animated | Ends |
+|---|---|---|---|
+| Loading | The first answer has not arrived | Yes | After 45 seconds, in an error |
+| Waiting | No collection has started yet | Yes | After 2 minutes, in a still message |
+| Collecting | A collection runs and nothing is on the map | Yes, with a progress bar | With the first resources, or with the collection |
+| Problem | The map cannot read its service or database, or the last collection failed | No | When the problem is gone |
+| Empty | A collection finished and found nothing | No | When resources arrive |
+
+A problem opens the Status window on its errors, once per problem. An error the
+reader acknowledged does not open it. The ended states carry an **Open notices**
+button. Under reduced motion the tree is still.
+
 ## Toolbar
 
 The toolbar is the full width of the window and at least 44px tall. It is one
@@ -107,6 +127,9 @@ and its own buttons.
 The left menu starts closed. It is a 56px column of icons on the left edge of
 the window, the same in both states, so no icon moves when a pane opens or
 closes. Its column never widens.
+
+The provider, layout, and filter icons are at the top. Shortcuts, documentation, and
+settings sit at the bottom, and each opens a window.
 
 An icon's pane opens as a card over the canvas, flush against the column, with
 its left border on the column's border. Its top is in line with the icon, moved
@@ -371,7 +394,7 @@ docked or expanded, and the modal starts below its rolled title bar.
 
 ### Map manual
 
-In the dynamic map only, the map manual, titled **Controls & Legend**, sits in the screen's bottom-right
+In the dynamic map only, the map manual, titled **Legend**, sits in the screen's bottom-right
 corner, flush with both edges. It has the detail window's glass and readout
 colours. Its title bar always shows, and it starts rolled down to that bar. A
 click on the title or the chevron rolls it up or down, and the choice is kept.
@@ -388,7 +411,11 @@ It explains the map in sections, each with its own title:
 - Traffic, which is the egress and ingress dashes. Egress runs left to right,
   and ingress right to left.
 - Objects, which is each icon and what it is.
-- Shortcuts, which are the keys and gestures.
+
+Keys and gestures are not in the map manual. They are in the shortcuts window,
+**Keyboard and mouse shortcuts**, a modal opened from the left menu or with the
+? key. It lists the view on screen first, then what works everywhere, then the
+other views. Each provider supplies the rows of its own views.
 
 Line samples use the board's own colours, so they follow the theme. Each
 provider supplies its own sections.

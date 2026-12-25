@@ -42,7 +42,10 @@ ASN are in the hover card and the detail window.
 | `src/types.ts` | The JSON types. They match [the API](../reference/api.md). |
 | `src/api.ts` | Fetch and the live stream. |
 | `src/providers/index.ts` | The provider list. `available: false` lists a cloud as Soon in the left menu. |
-| `src/topology.ts` | The three views. |
+| `src/topology.ts` | The three views, with the name and key of each. |
+| `src/emptyMap.ts` | Decides what the main window shows while there is nothing to draw, and how long a loading animation may run. |
+| `src/components/EmptyMap.tsx` | Draws that state, animated or ended. |
+| `src/shortcuts.ts`, `src/components/ShortcutsModal.tsx` | What a key does, the rows every provider shares, and the shortcuts window. The rows of the AWS views are in `src/providers/aws/shortcuts.ts`. |
 | `src/style.ts` | The Cytoscape stylesheet, including the chip size. |
 | `src/components/TopologyGraph.tsx` | Canvas, selection, hover, and visibility. It calls the active provider's layout. |
 | `src/components/ExplorerView.tsx` | Account tree and IPAM, with the level buttons, counts, search state, and the wheel's centre. |
@@ -52,7 +55,7 @@ ASN are in the hover card and the detail window.
 | `src/components/PoolSettings.tsx` | The IP pools section of Settings. |
 | `src/ipam/cidr.ts` | IPv4 CIDR arithmetic shared by every provider. |
 | `src/components/Toolbar.tsx` | The search slot, Show all, and the collapse all, expand all, fit, and refresh icons. |
-| `src/components/SideMenu.tsx` | The left menu, with provider, layout, filter, and the documentation and settings icons. |
+| `src/components/SideMenu.tsx` | The left menu, with provider, layout, filter, and the shortcuts, documentation, and settings icons. |
 | `src/docLinks.ts` | Every link from the app to the project's pages. A unit test checks that each page exists. |
 | `src/components/DocsModal.tsx`, `src/components/DocLinkList.tsx` | The documentation window, and the link list it shares with About. |
 | `src/router.ts` | The `#settings/...` fragment. It opens, moves inside, and closes the settings window. |

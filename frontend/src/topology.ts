@@ -11,12 +11,14 @@ export interface TopologyModeInfo {
   id: TopologyMode;
   name: string;
   available: boolean;
+  // The key that opens it.
+  key: string;
 }
 
 const AWS_MODES: TopologyModeInfo[] = [
-  { id: "dynamic", name: "Dynamic map", available: true },
-  { id: "static", name: "Account tree", available: true },
-  { id: "ipam", name: "IPAM", available: true },
+  { id: "dynamic", name: "Dynamic map", available: true, key: "1" },
+  { id: "static", name: "Account tree", available: true, key: "2" },
+  { id: "ipam", name: "IPAM", available: true, key: "3" },
 ];
 
 export const DEFAULT_TOPOLOGY_MODE: TopologyMode = "dynamic";

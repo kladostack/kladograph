@@ -14,7 +14,7 @@ const dir = mkdtempSync(join(tmpdir(), "overview-walk-"));
 const coverage = process.argv.includes("--coverage");
 const COVERAGE_MIN = { lines: 80, branches: 80, functions: 90 };
 const entryPoints = ["overviewWalk.test.ts", "layout.cloudfront.test.ts", "layout.apigateway.test.ts", "layout.waf.test.ts", "layout.shield.test.ts", "layout.relations.test.ts", "coreCards.test.ts", "boardScene.test.ts", "graphModel.lazy.test.ts", "accountFilter.test.ts", "litEngine.test.ts", "accountBoard.test.ts", "detailIngress.test.ts", "ingressMap.test.ts", "ingressMapLit.test.ts", "vpcBelt.test.ts", "vpcOnly.test.ts", "layerText.test.ts"].map((name) => `providers/aws/${name}`);
-entryPoints.push("components/canvasWheel.test.ts", "components/magnifier.test.ts", "components/escapeStack.test.ts", "components/canvasScroll.test.ts", "ipam/cidr.test.ts", "providers/aws/explorerModel.test.ts", "providers/aws/ipamModel.test.ts", "providers/aws/ipamSuggest.test.ts", "collectorStatus.test.ts", "notices.test.ts", "collectControl.test.ts", "docLinks.test.ts");
+entryPoints.push("components/canvasWheel.test.ts", "components/magnifier.test.ts", "components/escapeStack.test.ts", "components/canvasScroll.test.ts", "ipam/cidr.test.ts", "providers/aws/explorerModel.test.ts", "providers/aws/ipamModel.test.ts", "providers/aws/ipamSuggest.test.ts", "collectorStatus.test.ts", "notices.test.ts", "collectControl.test.ts", "docLinks.test.ts", "shortcuts.test.ts", "emptyMap.test.ts");
 
 await esbuild.build({
   entryPoints: entryPoints.map((name) => join(here, "../src", name)),

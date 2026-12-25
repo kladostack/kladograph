@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { collectorProblems } from "./collectorStatus.ts";
-import { buildNotices, countByLevel, firstOpenLevel, pruneAcks, stampNotices, visibleNotices } from "./notices.ts";
+import { buildNotices, countByLevel, firstOpenLevel, NO_APP_ISSUES, pruneAcks, stampNotices, visibleNotices } from "./notices.ts";
 import type { CollectorStatus } from "./types.ts";
 
 const status = (over: Partial<CollectorStatus> = {}): CollectorStatus => ({
@@ -143,4 +143,13 @@ test("the Notices button opens the most severe level with something open", () =>
 test("a failed collection request is a warning", () => {
   const list = notices(status(), undefined, { graph: false, filters: false, pools: false, collect: true });
   assert.equal(list.find((n) => n.id === "app:collect")?.level, "warning");
+});
+
+test("a first load with no answer is an error, unless its cause is already listed", () => {
+  const slow = { ...NO_APP_ISSUES, slow: true };
+  const ids = (list: { id: string; level: string }[]) => list.map((n) => `${n.level}:${n.id}`);
+  assert.deepEqual(ids(buildNotices(collectorProblems(null), slow)), ["error:app:slow"]);
+  assert.deepEqual(ids(buildNotices(collectorProblems(null), { ...slow, graph: true })), ["error:app:graph"]);
+  const down = collectorProblems(null, { apiDown: true, streamDown: false });
+  assert.deepEqual(ids(buildNotices(down, slow)), ["error:alert:api-unreachable"]);
 });

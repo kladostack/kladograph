@@ -52,3 +52,13 @@ export function BookGlyph() {
     </svg>
   );
 }
+
+// A keyboard: the shortcuts window.
+export function KeyboardGlyph() {
+  return (
+    <svg viewBox="0 0 20 20" aria-hidden="true">
+      <rect x="1.75" y="4.75" width="16.5" height="10.5" rx="1.8" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M4.75 8h.01M7.4 8h.01M10 8h.01M12.6 8h.01M15.25 8h.01M7 12h6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  );
+}

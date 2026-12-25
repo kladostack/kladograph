@@ -121,6 +121,8 @@ development stack does not get in the way.
 | File | Tests |
 |---|---|
 | `overview.spec.ts` | The map loads one row per Transit Gateway copy from the API, the board layer and the toolbar are drawn, a clean collection shows no errors or warnings on the **Notices** button, **Manual** enables **Collect now** and its request reaches the API, **Collect now** during a collection asks before starting over, and the search lists accounts from two characters and keeps its text on Escape |
+| `shortcuts.spec.ts` | The shortcuts window opens from the left menu and with ?, the number keys switch views except while typing, and the Legend lists no shortcuts |
+| `empty-map.spec.ts` | The loading animation shows the progress of a first collection and gives way to the map, a lost database ends it and opens the errors once, and a load or a collector that never answers ends it too. The graph and the status are answered in the browser |
 | `account-view.spec.ts` | A search pick opens the account view, a click fills the detail window without rolling it down, the Transit Gateway's toggle opens its VPCs and Route Tables, a VPC's toggle opens its subnets, **Show all** goes back to the overview, and an account with no Transit Gateway opens on its VPCs |
 | `account-tree.spec.ts` | The totals of accounts, VPCs, and subnets, the search and its reset, the account wheel, and a card click in the pinned detail window |
 | `ipam.spec.ts` | The default pools, no detail window, the three modes, and a pool saved through the API that appears and goes |
