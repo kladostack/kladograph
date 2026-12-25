@@ -351,7 +351,7 @@ wheels = [
 
 [[package]]
 name = "kladograph-backend"
-version = "0.4.0"
+version = "0.4.1"
 source = { virtual = "." }
 dependencies = [
     { name = "boto3" },
