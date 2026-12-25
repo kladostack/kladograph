@@ -50,13 +50,15 @@ const STICKY_ALERTS = new Set(["long-collection"]);
 // Problems the map met loading its own data. Not collector problems.
 export interface AppIssues {
   graph: boolean;
+  // The first load has had no answer for too long.
+  slow: boolean;
   filters: boolean;
   pools: boolean;
   // The schedule switch or Collect now was refused or did not arrive.
   collect: boolean;
 }
 
-export const NO_APP_ISSUES: AppIssues = { graph: false, filters: false, pools: false, collect: false };
+export const NO_APP_ISSUES: AppIssues = { graph: false, slow: false, filters: false, pools: false, collect: false };
 
 // A failed load is a consequence of these; their own notice says why.
 const ROOT_CAUSES = new Set(["api-unreachable", "database-unreachable", "database-timeout"]);
@@ -90,6 +92,14 @@ export function buildNotices(
         level: "error",
         title: "Map could not load",
         note: "The network map could not be loaded. The map tries again every 30 seconds.",
+      });
+    }
+    if (app.slow && !app.graph) {
+      notices.push({
+        id: "app:slow",
+        level: "error",
+        title: "Map is not loading",
+        note: "The map service or its database has not answered yet. The map appears as soon as they do.",
       });
     }
     if (app.collect) {

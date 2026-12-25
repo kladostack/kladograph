@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { ElementDefinition } from "cytoscape";
 
-import { focusSubset, indexDetail, splitElements } from "./graphModel.ts";
+import { hasResources, focusSubset, indexDetail, splitElements } from "./graphModel.ts";
 
 const node = (id: string, nodeLabel: string, extra: Record<string, unknown> = {}): ElementDefinition => ({
   data: { id, nodeLabel, ...extra },
@@ -76,4 +76,11 @@ test("another account's peered VPC comes in alone, with no parent and no content
   assert.equal(x.peerVpc, true);
   assert.deepEqual(x.peerOf, ["vpc-1"]);
   assert.deepEqual((byId.get("vpc-y")!.data as Record<string, unknown>).peerOf, ["vpc-1"]);
+});
+
+test("accounts and regions alone are not resources", () => {
+  const node = (label: string) => ({ id: label, label, properties: {} });
+  assert.equal(hasResources({ nodes: [], edges: [] }), false);
+  assert.equal(hasResources({ nodes: [node("Account"), node("Region")], edges: [] }), false);
+  assert.equal(hasResources({ nodes: [node("Account"), node("Vpc")], edges: [] }), true);
 });

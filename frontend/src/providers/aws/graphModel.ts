@@ -208,6 +208,13 @@ export function buildAccountSearchList(graph: Graph): AccountSearchItem[] {
 
 // Every account in the graph, for the custom-filter picker. `shared` marks the
 // accounts on a tier the filter narrows: a shared transit gateway, or VPCs-only.
+// Labels that only hold others: a map of nothing else has no resources yet.
+const HOLDER_LABELS = new Set(["Account", "Region", "AvailabilityZone"]);
+
+export function hasResources(graph: Graph): boolean {
+  return graph.nodes.some((n) => !HOLDER_LABELS.has(n.label));
+}
+
 export function buildAccountList(graph: Graph): AccountListItem[] {
   const byId = new Map<string, AccountListItem>();
   const add = (id: unknown, name: unknown) => {

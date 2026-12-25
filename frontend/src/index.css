@@ -1705,17 +1705,6 @@ select {
   height: 26px;
 }
 
-.map-manual-key {
-  padding: 1px 6px;
-  border: 1px solid var(--term-edge);
-  border-bottom-width: 2px;
-  border-radius: 4px;
-  color: var(--term-head);
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 600;
-}
-
 .map-manual-text {
   display: flex;
   flex-direction: column;
@@ -6660,4 +6649,180 @@ button.ipam-cidr {
 
 .sd-group .sd-lead + .doc-links {
   margin-top: 8px;
+}
+
+/* ---- Shortcuts window ---- */
+.shortcut-rows kbd {
+  min-width: 24px;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.shortcut-rows {
+  margin: 0;
+}
+
+.shortcut-rows > div {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 16px;
+  align-items: baseline;
+  padding: 7px 0;
+}
+
+.shortcut-rows dt {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.shortcut-rows dd {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+}
+
+/* ---- Empty map ----
+   Over the main window while there is nothing to draw. The icon column stays
+   in reach on its left. */
+.empty-map {
+  position: absolute;
+  inset: 0 0 0 56px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  background: var(--bg);
+  text-align: center;
+}
+
+/* A map that has data loads in a moment: it keeps its skeleton. */
+.empty-map.is-loading {
+  animation: em-appear 0.3s ease-out 1.2s backwards;
+}
+
+.empty-map-tree {
+  width: 160px;
+  height: 154px;
+}
+
+.em-link,
+.em-signal {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.em-link {
+  stroke: var(--border);
+  stroke-width: 5;
+}
+
+.em-signal {
+  stroke: var(--accent);
+  stroke-width: 5;
+  stroke-dasharray: 0.45 2;
+  stroke-dashoffset: 0.5;
+  animation: em-signal 2.4s linear infinite;
+}
+
+.em-node {
+  fill: var(--border);
+}
+
+.is-animated .em-node {
+  animation: em-node 2.4s ease-out infinite;
+}
+
+/* Each level starts as the signal of the one above arrives. */
+.em-signal[data-level="1"] { animation-delay: 0.4s; }
+.em-signal[data-level="2"] { animation-delay: 0.8s; }
+.is-animated .em-node[data-level="1"] { animation-delay: 0.4s; }
+.is-animated .em-node[data-level="2"] { animation-delay: 0.8s; }
+.is-animated .em-node[data-level="3"] { animation-delay: 1.2s; }
+
+.empty-map-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.empty-map-note {
+  max-width: 52ch;
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.empty-map-bar {
+  width: 260px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--soft-fill);
+}
+
+.empty-map-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+  transform-origin: left;
+  transition: transform 0.4s ease-out;
+}
+
+@keyframes em-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes em-signal {
+  0% {
+    stroke-dashoffset: 0.5;
+  }
+  22%,
+  100% {
+    stroke-dashoffset: -1.05;
+  }
+}
+
+@keyframes em-node {
+  0% {
+    fill: var(--accent);
+  }
+  60%,
+  100% {
+    fill: var(--border);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .em-signal {
+    display: none;
+  }
+
+  .is-animated .em-node {
+    animation: none;
+    fill: var(--accent);
+  }
+
+  .empty-map-bar span {
+    transition: none;
+  }
 }

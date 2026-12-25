@@ -19,6 +19,7 @@ nothing you do in it changes AWS.
 ## On this page
 
 - [What is on the map](#what-is-on-the-map)
+- [While the map is empty](#while-the-map-is-empty)
 - [Three layout views](#three-layout-views)
 - [The screen](#the-screen)
 - [Search and filters](#search-and-filters)
@@ -45,6 +46,21 @@ The collector reads these AWS resources in every listed account and region:
 
 Direct Connect, and more resources and clouds, come in future releases.
 
+## While the map is empty
+
+Kladograph opens on the Dynamic map. When there is nothing to draw yet, such as
+on a new install, the main window shows a loading animation. During the first
+collection it also shows how many accounts are done. The map takes its place as
+soon as the first resources arrive.
+
+The animation stops when something is wrong. If the map cannot reach its service
+or its database, the Status window opens by itself with the error. Close it to
+see the same message in the main window. The map loads by itself once the
+problem is fixed.
+
+If no collection starts within two minutes, or a collection finds nothing, the
+main window says so instead.
+
 ## Three layout views
 
 Pick a view in the left menu under **Layout**. All three show the same data.
@@ -62,10 +78,10 @@ Pick a view in the left menu under **Layout**. All three show the same data.
 | Part | Where | What it does |
 |---|---|---|
 | Toolbar | Top | Account search, **Show all**, collapse, fit, and the light or dark theme. On the right, the **Auto** or **Manual** switch with **Collect now**, a green label while the map syncs or the collector collects, and the **Notices** button that opens the status window |
-| Left menu | Left edge | Cloud provider, layout, and filters, with documentation and settings at the bottom |
+| Left menu | Left edge | Cloud provider, layout, and filters, with shortcuts, documentation, and settings at the bottom |
 | Canvas | Middle | The map |
 | Resource Detail | Top right | Everything about the selected object |
-| Controls & Legend | Bottom right, in the Dynamic map | What every line, colour, and object means |
+| Legend | Bottom right, in the Dynamic map | What every line, colour, and object means |
 
 ## Search and filters
 
@@ -101,6 +117,10 @@ Pick a view in the left menu under **Layout**. All three show the same data.
 
 ## Moving around
 
+The keyboard icon in the left menu, or the ? key, opens **Keyboard and mouse
+shortcuts**. It lists what works in the view you are in first. The main ones
+are in this table.
+
 | Input | Action |
 |---|---|
 | Mouse wheel | Scroll up and down |
@@ -109,8 +129,13 @@ Pick a view in the left menu under **Layout**. All three show the same data.
 | Drag the empty canvas | Pan |
 | **Magnifier**, the first tile in the canvas's bottom-left corner | A round lens follows the pointer and shows the map larger. Hover and click work as usual on the object at its centre. Escape or the tile again turns it off |
 | Fit, in the toolbar | Show everything |
-| Alt, held | See and click through the Resource Detail window and Controls & Legend |
+| Alt, held | See and click through the Resource Detail window and the Legend |
 | Escape | Close the window or panel opened last, then the next one, then clear the selection |
+| 1, 2, or 3 | Open the Dynamic map, the Account tree, or IPAM |
+| ? | Open Keyboard and mouse shortcuts |
+
+The number keys and ? do nothing while you type in a field or while a window is
+open.
 
 ## Collect now
 

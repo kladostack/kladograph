@@ -1,5 +1,4 @@
-// The AWS map manual: what each line, arrow, object and key on the map
-// means. Data only; the shell's MapManual draws it. Colours come from the
+// The AWS map manual: what each line, arrow and object on the map means. Data only; the shell's MapManual draws it. Colours come from the
 // board palette, so a swatch always matches what the map draws.
 
 import type { BoardPalette } from "./boardPalette";
@@ -27,8 +26,6 @@ export interface ManualRow {
   text: string;
   swatch?: ManualSwatch;
   icon?: string;
-  // A key or a gesture, printed as a key cap.
-  keys?: string[];
 }
 
 export interface ManualSection {
@@ -81,22 +78,9 @@ export function awsMapManual(p: BoardPalette): ManualSection[] {
     },
     {
       title: "Objects",
-      rows: OBJECTS.map(([label, name, text]) => ({ name, text, icon: iconOf(label) })),
-    },
-    {
-      title: "Shortcuts",
       rows: [
-        { name: "Select", text: "Click an object to light its path and read it in Resource Detail.", keys: ["Click"] },
-        { name: "Open or close", text: "Detailed view: a transit gateway or a VPC opens and closes from its toggle only.", keys: ["Toggle"] },
-        { name: "Hand badge", text: "Detailed view: an ingress object; a click opens its ingress map (the resources one by one in rows, the VPC row under them, one VPC open; a click on another VPC opens it, a peered collapsed VPC is outlined; the Account view tab shows every ingress object over the closed VPCs). Muted: not clickable.", icon: "/icons/hand-click.svg" },
-        { name: "Scroll", text: "Mouse wheel or a two-finger touchpad slide moves the view up and down (a slide moves it sideways too). Hold Shift to turn the mouse wheel sideways.", keys: ["Wheel"] },
-        { name: "Zoom", text: "Ctrl (Cmd on a Mac) with the mouse wheel, or a touchpad pinch, zooms in and out at the pointer.", keys: ["Ctrl", "Wheel"] },
-        { name: "Pan", text: "Drag the empty canvas to move the view any way.", keys: ["Drag"] },
-        { name: "See through", text: "Hold to see and click through Resource Detail and this window.", keys: ["Alt"] },
-        { name: "Step back", text: "Steps back the window or panel opened or used last: docks it, then rolls it up. Then the next one, then clears the selection.", keys: ["Esc"] },
-        { name: "Magnifier", text: "The magnifier tile turns on a round lens that shows the map under the pointer larger. Hover and click work as usual on the object at its centre. Escape or the tile again turns it off.", keys: ["Esc"] },
-        { name: "Leave isolate", text: "Global view: after Isolate open card, Escape (or Exit isolate) puts the whole board back exactly as it was.", keys: ["Esc"] },
-        { name: "Close settings", text: "The browser's Back closes the settings window.", keys: ["Back"] },
+        ...OBJECTS.map(([label, name, text]) => ({ name, text, icon: iconOf(label) })),
+        { name: "Hand badge", text: "Detailed view: an ingress object. A click opens its ingress map. Muted: not clickable.", icon: "/icons/hand-click.svg" },
       ],
     },
   ];

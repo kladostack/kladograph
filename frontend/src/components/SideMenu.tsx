@@ -11,9 +11,10 @@ import {
 import { PROVIDERS, type ProviderId } from "../providers";
 import type { FilterCategory } from "../types";
 import { topologyModesFor, type TopologyMode } from "../topology";
-import { BookGlyph } from "./glyphs";
+import { BookGlyph, KeyboardGlyph } from "./glyphs";
 import { useRailTip } from "./panelChrome";
 import { Tag } from "./FilterSettings";
+import { SHORTCUTS_TITLE } from "./ShortcutsModal";
 
 export type MenuSection = "provider" | "topology" | "filter";
 
@@ -34,6 +35,7 @@ interface Props {
   onManageFilters: () => void;
   // The documentation window, over the whole screen.
   onOpenDocs: () => void;
+  onOpenShortcuts: () => void;
   // Settings is its own page (/settings/...), not a pane of this menu.
   onOpenSettings: () => void;
 }
@@ -67,6 +69,7 @@ export default function SideMenu({
   filterSummary,
   onManageFilters,
   onOpenDocs,
+  onOpenShortcuts,
   onOpenSettings,
 }: Props) {
   const [section, setSection] = useState<MenuSection>("provider");
@@ -219,6 +222,19 @@ export default function SideMenu({
           !!filterSummary,
         )}
         <div className="menu-spacer" />
+        <button
+          type="button"
+          className="rail-btn menu-btn"
+          aria-label={SHORTCUTS_TITLE}
+          onClick={(e) => {
+            e.stopPropagation();
+            tip.clear();
+            onOpenShortcuts();
+          }}
+          {...tip.bind(SHORTCUTS_TITLE)}
+        >
+          <KeyboardGlyph />
+        </button>
         <button
           type="button"
           className="rail-btn menu-btn"

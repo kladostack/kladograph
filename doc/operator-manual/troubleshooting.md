@@ -38,6 +38,7 @@ An error means the map cannot load, or cannot stay current.
 | Collection not saved | Part of the last cycle could not be written to the database. Those accounts keep their previous data | Memgraph went down or ran out of memory during the write. A write ran past the query timeout | Fix the database first. The next cycle writes the data again |
 | Collection stopped | The last cycle ended on an unexpected error. The map keeps the data of the cycle before it | A bug, or a provider answer the collector does not expect | Read the collector log for the error. The collector retries on its next cycle. If it repeats, report it with the log line |
 | Map could not load | The API answered, but the network map could not be read | The API failed on the graph request. The log names the error | The map tries again every 30 seconds. If it repeats, read the API log |
+| Map is not loading | The first load has had no answer for 45 seconds, and the map is still empty | The database is starting or overloaded, or the network drops the request | Wait for it to answer, because the map then appears by itself. If it stays, check that the map service and the database are running |
 
 ### Warnings
 

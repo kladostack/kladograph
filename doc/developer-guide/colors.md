@@ -132,6 +132,8 @@ chrome as well as on the map.
 | Rail button hover | `#f6f8fb`, border `#d9e0e8` |
 | Account badge | `#e9eef4`, text `#1b2a3b` |
 | Left menu icon of the open pane | `#16314d`, icon `#f2f5f9` |
+| Empty map | Background `--bg`, tree `--border`, moving signal, lit node, and progress bar `--accent`, note `--muted` |
+| Key cap in the shortcuts window | `#f6f8fb`, border `#d9e0e8`, text `#1b2a3b` |
 | Menu choice | `#ffffff`, border `#d9e0e8`. Chosen, `#eef3f8` with border `#16314d` |
 | Menu choice marked Soon | text `#5b6b7e`, tag `#e9eef4` |
 | Selection waiting dot | `#c2410c` |
