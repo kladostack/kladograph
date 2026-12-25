@@ -1,6 +1,6 @@
 [project]
 name = "kladograph-backend"
-version = "0.3.0"
+version = "0.4.0"
 description = "Collector and API of Kladograph, a live map of cloud network topology"
 readme = "README.md"
 requires-python = ">=3.11"
