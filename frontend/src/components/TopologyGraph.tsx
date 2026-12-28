@@ -1466,6 +1466,8 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
     if (!boardModeRef.current) cardPinKeyRef.current = null;
     // A card tween still running ends at its final state before a rebuild.
     layerRef.current?.finish();
+    // So does a glide: left running, it would carry the nodes back off the wires.
+    cy.nodes(":animated").stop(true);
     sceneRef.current.setOpenPrimary(coreRef.current.primary?.root ?? null);
     arrangeAws(
       cy,

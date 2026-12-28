@@ -879,6 +879,67 @@ VPCs on that side. It is always shown, and the name moves off the middle when a
 lead would run through it. The region itself is not an object, so a click
 inside it and outside a VPC is a click on the canvas.
 
+#### Security objects
+
+Two objects can show right of the open VPC's container. The upper one stands for
+security groups, and the lower one for the network ACL.
+`DetailViewSecurityObjectRule` in `securityObjects.ts` says which selection shows
+which.
+
+| Selected object in the open VPC | Shows |
+|---|---|
+| Subnet | Its security groups and its network ACL |
+| VPC | Its security groups |
+
+An object shows only when the graph holds something for it, so an install that
+does not collect them never shows one. Nothing shows without a selection, or
+while a card, a transit gateway, or a VPC is opening or closing.
+
+Each object is the size of a collapsed VPC's tile. It stands 16px from the
+container, and 34px separate the two. Both are centred on the container's height,
+and each keeps its place when the other one is missing. They have no name plate.
+A hover shows a card in its place.
+
+The layout keeps their room free of the docked detail window, rolled up or not.
+When an open container would push them under it, the container slides left of the
+backbone. The page does not shrink for that until the container's right edge is
+almost at the backbone.
+
+A new selection turns each object once around its upright axis, in 800ms. An
+object under the pointer grows by 22% inside its own room, and nothing else
+moves. Under reduced motion it does not turn, and it grows at once. They are drawn
+on a canvas of their own, so neither motion redraws the board.
+
+A click opens the object's window. The selection stays.
+
+#### Security windows
+
+Both windows use the ingress map's frame, up to 1500px wide. Escape, the close
+button, and a click outside close them. A selected subnet's detail window has a
+link to each of them too.
+
+The network ACL window has a 310px column with the ACL and its subnets, and two
+rule lists side by side, `Ingress` and `Egress`. The subnet it was opened from is
+marked.
+
+The security groups window runs from under the toolbar to the bottom of the
+screen, up to 1200px high.
+
+| Part | Contents |
+|---|---|
+| Bar | The search, the subnet list, and the filters. Opened from a subnet, the window stays on that subnet and has no subnet list, `In use`, or `Unused` |
+| List, 290px | The groups in scope, most used first. The most used one is picked at the start |
+| Middle | What may reach the group, the group, and what it may reach, in three columns joined by lines. Each side shows 8 boxes, then `Show more` |
+| Rule tables, 40% of the height | The inbound rules left and the outbound rules right |
+| Back and Forward | A strip above the tables, always in the same place |
+
+A box with a group is a step to that group. One step is the limit, so the boxes
+of a stepped group are not clickable. Back and Escape return, and Forward repeats
+the step. With no step taken, Escape closes the window.
+
+The group's box holds its resources and its subnets as two totals. Each opens its
+own list in place, and one is open at a time.
+
 #### Peer VPCs
 
 A VPC of another account that peers with a VPC on the page is a peer VPC. A

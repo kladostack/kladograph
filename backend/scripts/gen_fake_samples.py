@@ -726,6 +726,13 @@ class Builder:
             ids[f"lb-{item['LoadBalancerName']}"] = item["SecurityGroups"][0]
         front = next((n for n in ids if n.startswith("lb-")), None)
 
+        def own_id(kind: str, key: str) -> str:
+            # From the VPC's id, so the generator's other ids stay the same.
+            return f"{kind}-0{hashlib.sha256(f'{vpc.id}{key}'.encode()).hexdigest()[:16]}"
+
+        if full:
+            ids |= {name: own_id("sg", name) for name in ("backup", "shared-services")}
+
         inbound: dict[str, list[dict[str, Any]]] = {"default": [rule("-1", None, None, group("default"))]}
         outbound: dict[str, list[dict[str, Any]]] = {}
         if full:
@@ -736,7 +743,8 @@ class Builder:
                         tcp(8443, named("partners", "Partner sites")), *scan],
                 "app": [tcp(8443, group("web", "From the web tier"), group("partner-api")), *scan,
                         rule("icmp", 8, -1, cidr(SUPERNET, "Ping from the private network"))],
-                "db": [tcp(5432, group("app", "Application"), group("report-export", "Nightly export"))],
+                "db": [tcp(5432, group("app", "Application"), group("report-export", "Nightly export"),
+                           group("backup", "Nightly backup"))],
                 "cache": [rule("tcp", 6379, 6380, group("app", "Application"), group("web", "Sessions"))],
                 "etcd": [rule("tcp", 2379, 2380, group("etcd", "Members")), tcp(2379, group("app", "Clients"))],
                 "partner-api": [tcp(443, far("111111111111", "sg-00000000000009001", "Shared services, over the peering",
@@ -744,10 +752,12 @@ class Builder:
                                     far(acct.id, "sg-00000000000009999", "Peer group was deleted", PeeringStatus="active"))],
                 "bastion-old": [tcp(22, cidr(anywhere, "SSH from anywhere"), cidr("::/0"))],
                 "monitoring": [tcp(3000, named("legacy", "Dashboards"))],
+                "shared-services": [rule("tcp", 443, 443, cidr(vpc.cidr, "Inside the VPC")), rule("udp", 53, 53, cidr(vpc.cidr, "DNS"))],
                 worker: [rule("-1", None, None, group(worker, "Node to node")), tcp(10250, group("monitoring", "Kubelet"))],
             }
             # The database answers only: no outbound rule at all.
-            outbound |= {"db": [], "report-export": [tcp(443, named("s3", "Object storage only")), tcp(5432, group("db"))]}
+            # The database accepts the backup, whose own egress does not reach it.
+            outbound |= {"db": [], "backup": [tcp(443, named("s3", "Object storage only"))], "report-export": [tcp(443, named("s3", "Object storage only")), tcp(5432, group("db"))]}
         elif hub:
             inbound |= {"resolver": [rule("udp", 53, 53, cidr(SUPERNET)), tcp(53, cidr(SUPERNET))]}
         else:
@@ -800,12 +810,37 @@ class Builder:
             eni(private[0], "report-export", kind="lambda", text=f"AWS Lambda VPC ENI-{prefix}-report-export")
             for subnet in data[:2]:
                 eni(subnet, "db", text="RDSNetworkInterface")
-            # Ids from the VPC's own, so the generator's other ids stay the same.
-            endpoint = f"0{hashlib.sha256(vpc.id.encode()).hexdigest()[:16]}"
+            endpoint = own_id("eni", "").removeprefix("eni-")
             acct.add("NetworkInterface", f"eni-{endpoint}", vpc.region, {
                 "NetworkInterfaceId": f"eni-{endpoint}", "SubnetId": private[0].id, "VpcId": vpc.id,
                 "InterfaceType": "vpc_endpoint", "Description": f"VPC Endpoint Interface vpce-{endpoint}",
                 "Groups": [{"GroupId": ids["web"], "GroupName": "web"}]})
+
+            def own_eni(subnet: Subnet, key: str, name: str, kind: str = "interface", text: str = "", instance: bool = False) -> None:
+                eni_id = own_id("eni", f"{name}-{key}-{subnet.id}")
+                acct.add("NetworkInterface", eni_id, vpc.region, {
+                    "NetworkInterfaceId": eni_id, "SubnetId": subnet.id, "VpcId": vpc.id, "InterfaceType": kind,
+                    "Description": text, "Groups": [{"GroupId": ids[name], "GroupName": name}],
+                    **({"Attachment": {"InstanceId": eni_id.replace("eni-", "i-", 1)}} if instance else {})})
+
+            own_eni(private[0], "agent", "backup", instance=True)
+            # One group on every subnet, through every kind of resource.
+            wide, services = "shared-services", "00000000-0000-4000-8000-000000000000"
+            for subnet in vpc.subnets:
+                for i in range(3):
+                    own_eni(subnet, f"vm-{i}", wide, instance=True)
+                own_eni(subnet, "unnamed", wide)
+            for subnet in private:
+                for job in ("audit", "thumbnails", "invoices", "webhooks"):
+                    own_eni(subnet, job, wide, "lambda", f"AWS Lambda VPC ENI-{prefix}-{job}-{services}")
+                own_eni(subnet, "efs", wide, text=f"EFS mount target for fs-{own_id('eni', 'files')[4:]} (fsmt-{own_id('eni', subnet.id)[4:]})")
+                own_eni(subnet, "eks", wide, text=f"Amazon EKS {prefix}-cluster")
+                own_eni(subnet, "endpoint", wide, "vpc_endpoint", f"VPC Endpoint Interface vpce-{own_id('eni', 'logs')[4:]}")
+            for subnet in data:
+                own_eni(subnet, "rds", wide, text="RDSNetworkInterface")
+                own_eni(subnet, "cache", wide, text=f"ElastiCache {prefix}-sessions-001")
+                own_eni(subnet, "dms", wide, text="DMSNetworkInterface")
+                own_eni(subnet, "redshift", wide, text="RedshiftNetworkInterface")
         else:
             for subnet in private[:2]:
                 eni(subnet, "scanner" if hub else "service", instance=True)

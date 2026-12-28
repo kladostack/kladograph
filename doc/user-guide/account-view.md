@@ -37,6 +37,12 @@ account first in the Resource Detail window and to light its peerings.
 
 ![An open VPC with its Subnets](images/open-vpc.png)
 
+## Network ACLs and Security Groups
+
+When your install collects them, a selected Subnet shows two icons right of the
+open VPC. The shield opens its Security Groups, and the checklist opens its
+Network ACL. [Network ACLs and Security Groups](security-rules.md) explains both.
+
 ## The ingress column
 
 Left of the VPCs, the ingress column shows what exposes or protects the

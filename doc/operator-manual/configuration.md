@@ -36,6 +36,7 @@ per line, and nothing else:
 | `DEPLOY_MODE` | `deployMode` | `server` in Helm, `local` in Compose | Where AWS credentials come from. See [AWS access](../install/aws-access.md) |
 | `SCAN_INTERVAL_SECONDS` | `collector.intervalSeconds` | `10800` | Seconds between collections. The first collection runs at start. `0` means manual, so the collector waits for **Collect now** in the map. With an interval set, the map can still switch to manual. See [Force a new collection](troubleshooting.md#force-a-new-collection) |
 | `AWS_REGIONS` | `aws.regions` | `eu-central-1` | Regions to collect in every account. Comma-separated in Compose |
+| `COLLECT_SECURITY_RULES` | `collector.securityRules` | `false` | Also collect Network ACLs and Security Groups with their rules, and the prefix lists those rules name. The read-only role needs [one more policy](../install/aws-access.md#network-acls-and-security-groups) for it. Turned off again, the next collection removes them from the database |
 | `AWS_ROLE_NAME` | `aws.roleName` | `NetworkMapReadOnly` | Server mode. The read-only role assumed in every account. Empty for web identity, which reads only the account of the service account's role. See [AWS access](../install/aws-access.md#server-mode) |
 | `AWS_PROFILE` | `aws.profile` | empty | Local mode with no account list. The profile whose account is collected |
 | `AWS_SSO_LOGIN_WAIT_SECONDS` | `aws.ssoLoginWaitSeconds` | `600` | Local mode. Seconds a cycle waits for a [sign-in from the map](../install/aws-access.md#sign-in-from-the-map). `0` turns it off |

@@ -22,13 +22,21 @@ them.
 ## What is stored, and what is never stored
 
 The map is a network map. It stores what a resource is, its state, and what
-it connects to. It never stores how a rule, a policy, or an authentication
-works.
+it connects to. It never stores how a policy or an authentication works. The
+rules of Network ACLs and Security Groups are stored only when you turn them on.
 
 - **Never stored or shown.** The database, the API, the map, the logs, and
   sample files never hold passwords, keys, tokens, VPN pre-shared keys and
   device configurations, WAF rule contents, CloudFront origin headers,
   API Gateway policies, authorizers, stage variables, or endpoint policies.
+- **Stored only when you turn it on.** With `COLLECT_SECURITY_RULES`, the
+  database holds the rules of Network ACLs and Security Groups, and the ranges of
+  the prefix lists those rules name. It also holds which resources use a group,
+  as the interface id and the resource's kind and name. The interface's
+  addresses, DNS names, MAC address, and tags are never stored. Anyone who can
+  open the map can read these rules, so put a
+  [login](../install/authentication.md) in front of a shared map first. It is off
+  by default, and turning it off removes the data at the next collection.
 - **Sign-in from the map.** The window shows the SSO session's name, the
   sign-in link, and its code, never a token.
 - **Files of the review.** They hold account ids, names, and addresses.

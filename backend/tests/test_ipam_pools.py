@@ -81,7 +81,8 @@ def test_graph_queries_exclude_pools(monkeypatch) -> None:
     get_graph(provider="aws")
     expand("vpc-1", provider="aws")
     assert "NOT n:_IpamPool" in queries[0]
-    assert "NOT m:_IpamPool" in queries[2]
+    neighbours = next(q for q in queries if "(n)-[r]-(m)" in q)
+    assert "NOT m:_IpamPool" in neighbours
 
 
 def test_bootstrap_creates_the_pool_constraint(monkeypatch) -> None:

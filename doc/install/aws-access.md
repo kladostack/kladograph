@@ -218,6 +218,43 @@ in every account at once.
        eks.amazonaws.com/role-arn: arn:aws:iam::111111111111:role/kladograph-read-only
    ```
 
+## Network ACLs and Security Groups
+
+By default the collector does not read Network ACLs or Security Groups, and the
+policies above do not allow it to. To see them and their rules on the map, do
+both of these steps:
+
+1. **Add the permissions.** Attach
+   [`read-only-role-security-rules.json`](../../deploy/iam/read-only-role-security-rules.json)
+   to the read-only role in every listed account, beside its first policy. In
+   local mode, your own profiles need the same actions. A profile with a
+   read-only policy from AWS, such as `ReadOnlyAccess`, usually has them.
+2. **Turn it on.** Set `collector.securityRules: true` in Helm, or
+   `COLLECT_SECURITY_RULES=true` in Docker Compose, and apply the change. The
+   next collection reads them.
+
+The policy allows these six actions, all of them read only:
+
+| Action | Used for |
+|---|---|
+| `ec2:DescribeNetworkAcls` | The Network ACLs, their rules, and their Subnets |
+| `ec2:DescribeSecurityGroups` | The Security Groups and their rules |
+| `ec2:DescribeSecurityGroupVpcAssociations` | Groups that belong to more than one VPC |
+| `ec2:DescribeNetworkInterfaces` | Which resources and Subnets use a group. No address of an interface is stored |
+| `ec2:DescribeManagedPrefixLists` | The names of the prefix lists that a rule uses |
+| `ec2:GetManagedPrefixListEntries` | The ranges in those prefix lists |
+
+When an action is missing, the rest is still collected, and the map shows
+[Missing permission](../operator-manual/troubleshooting.md#warnings) with the
+name of that action.
+
+To stop, set the value back to `false`. The next collection of each account
+removes the Network ACLs and Security Groups from the database. Then you can
+detach the policy.
+
+[Network ACLs and Security Groups](../user-guide/security-rules.md) shows what you
+see on the map.
+
 ## Next
 
 Install with [Helm](helm/README.md) or [Docker Compose](docker-compose.md).

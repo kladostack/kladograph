@@ -24,7 +24,8 @@ CloudFront, WAF, and Shield. It only reads from AWS.
   accounts it could not read and how to fix them, including signing in to
   AWS from the map.
 - **Read only and safe.** The collector makes describe and list calls only.
-  Keys, tokens, and rule contents are never stored.
+  Keys and tokens are never stored, and the rules of Network ACLs and Security
+  Groups only when you turn them on.
 
 AWS is the only cloud collected today. The database, the API, and the map are
 cloud-neutral, so a future cloud provider would only need its own collector.

@@ -6,8 +6,10 @@ JSON files instead of the map. You read the files, and only then build the map
 from them.
 
 The files hold what the map stores. That is ids, names, states, addresses, and what
-connects to what. They never hold credentials, keys, tokens, rule contents, or
-policies, because the collector filters every item before it is written. The
+connects to what. They never hold credentials, keys, tokens, WAF rule contents, or
+policies, because the collector filters every item before it is written. The rules
+of Network ACLs and Security Groups are in the files only when
+`COLLECT_SECURITY_RULES` is `true`. The
 [Security](security.md#what-is-stored-and-what-is-never-stored) page lists what is
 never stored.
 

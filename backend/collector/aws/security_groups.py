@@ -15,7 +15,8 @@ ANYWHERE = frozenset({"0.0.0.0/0", "::/0"})
 # Ranges stored per prefix list. The count and the open flag cover all of them.
 MAX_RANGES = 1000
 
-# InterfaceType -> what the interface belongs to. Any other type keeps its name.
+# InterfaceType -> what the interface belongs to. Any other type goes by the
+# service in its description, else keeps its name.
 _KIND_BY_TYPE = {
     "load_balancer": "Load balancer",
     "network_load_balancer": "Load balancer",
@@ -39,7 +40,7 @@ def interface_owner(eni: dict[str, Any]) -> tuple[str, str]:
     service, name, _ = interface_service(eni.get("Description")) or ("", None, "")
     instance = (eni.get("Attachment") or {}).get("InstanceId")
     if kind not in _PLAIN_TYPES:
-        return _KIND_BY_TYPE.get(kind, kind), name or ""
+        return _KIND_BY_TYPE.get(kind) or service or kind, name or ""
     if service:
         return service, name or ""
     return ("EC2", str(instance)) if instance else ("Other", "")

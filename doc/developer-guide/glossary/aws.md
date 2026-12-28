@@ -33,6 +33,9 @@ on [schema/aws.md](../schema/aws.md). Placement is
 | Muted | In the ingress column, an object no hovered or selected VPC enables. It is drawn at 40%. Only its hover card works, with no hover light and no click. |
 | Ingress backbone | The one vertical line between the ingress column and the VPC tier. |
 | Ingress map | The VPC view tab shows the clicked object's load balancers, APIs, distributions, web ACLs, or Shield one by one. With them come the web ACLs and Shield that protect them, or what they protect, and every VPC of the account view's row, with one open. The Account view tab shows every ingress object of the account over the VPC row, with every VPC closed. |
+| Security object | In the detailed view, one of the two icons right of the open VPC. One stands for the security groups of the selected subnet or VPC, and one for the selected subnet's network ACL. |
+| Security windows | The network ACL window and the security groups window. A click on a security object opens one, and so does a link in the detail window. |
+| Step | In the security groups window, the move from the picked group to a group that one of its rules names. One step is the limit. |
 | Peer ring | A collapsed VPC on a lit VPC peering in the ingress map, or an ingress object of a hovered subnet's VPC with no interface in that subnet. |
 | VPCBelt | The ingress map's VPC row. It is a belt that turns right until the chosen VPC is in the middle. |
 | Muted container | A VPC with no subnet in the ingress map's VPC row. |
@@ -78,6 +81,8 @@ on [schema/aws.md](../schema/aws.md). Placement is
 |---|---|---|
 | Owner account | The account that owns a transit gateway and its route tables. Scanned first. | |
 | Attachment | The link between a transit gateway and a VPC, VPN, or peer. Drawn as a direct transit gateway to VPC link. | `TransitGatewayAttachment` |
-| Account-scoped labels | `TransitGateway`, `TgwRouteTable`, `Vpc`, `Subnet`, `NatGateway`. Id is `<account>::<id>`. | `nodeId` |
+| Account-scoped labels | `TransitGateway`, `TgwRouteTable`, `Vpc`, `Subnet`, `NatGateway`, `NetworkAcl`, `SecurityGroup`, `PrefixList`. Id is `<account>::<id>`. | `nodeId` |
+| On-demand labels | `SecurityGroup` and `PrefixList`. They are left out of `/graph` and loaded for one VPC at a time. | `ON_DEMAND_LABELS` |
+| Peer of a rule | The one thing a security group rule names, which is an address range, a prefix list, or another group. | `rule_rows` |
 | Shared containers | `Region` and `AvailabilityZone`. One node for every account. | |
 | Describe item | One raw object from an AWS describe or list call. A dump saves each one. | `collector/aws/fetch.py`, `samples.py` |

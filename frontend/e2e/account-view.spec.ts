@@ -95,6 +95,23 @@ test.describe("Account view", () => {
     expect(await map.eval<number>("return cy.nodes('.TransitGateway').length")).toBe(overviewRows);
   });
 
+  test("a VPC opened while the page still glides into place stays on its wires", async ({ page }) => {
+    // Without motion the VPC opens at once, so only the glide moves nodes.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const map = await openMap(page);
+    await openAccount(page, FAKE.vpcsOnly.name);
+    await map.waitForLabel("Vpc", 4);
+    const toggle = await map.toggleUnder(".Vpc");
+    // A slow glide, as on a busy machine, still running when the VPC opens.
+    await map.eval("cy.nodes('.Vpc:childless, .Vpc[?collapsed]').forEach((n) => n.animate({ position: { x: n.position('x') + 1, y: n.position('y') } }, { duration: 1500 }))");
+    await page.mouse.click(toggle.x, toggle.y);
+    await map.waitForLabel("Subnet");
+    const spots = () => map.eval<number[]>("return cy.nodes('.Vpc, .Subnet').filter(':visible').map((n) => Math.round(n.position('x') * 10))");
+    const placed = await spots();
+    await expect.poll(() => map.eval<number>("return cy.nodes(':animated').length")).toBe(0);
+    expect(await spots()).toEqual(placed);
+  });
+
   test("an account with no transit gateway opens on its VPCs", async ({ page }) => {
     const map = await openMap(page);
     await openAccount(page, FAKE.vpcsOnly.name);
