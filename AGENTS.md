@@ -59,7 +59,8 @@ The collector makes describe, list, and get calls only. It never changes a
 cloud account. The one exception is the local-mode SSO device sign-in, which
 writes a token only to the collector's own cache, never to `~/.aws`. A new AWS
 call is added to `deploy/iam/read-only-role-permissions.json` in the same
-change.
+change. A call made only with `COLLECT_SECURITY_RULES` goes in the optional
+`deploy/iam/read-only-role-security-rules.json` instead.
 
 ### Secrets
 
@@ -79,7 +80,9 @@ device configuration.
 
 This is a network map. It stores what a resource is, its state, and what it
 connects to. It never stores how a rule, a policy, or an authentication
-works.
+works. The one exception is the rule entries of a network ACL, and only while
+`COLLECT_SECURITY_RULES` is on. WAF rules, policies, and authentication stay
+out in every case.
 
 - A resource that can carry sensitive data is filtered by a KEEP-LIST before
   anything is written, never by a list of fields to remove. A field is added
@@ -98,6 +101,7 @@ AWS:
 | VPN connection | id, state, tags, gateway ids, routes, static-routes flag, local and remote CIDRs, tunnel outside IPs | `CustomerGatewayConfiguration` (device configuration), `PreSharedKey` (tunnel keys), other tunnel options |
 | API Gateway | id, name, description, protocol, endpoint type and URL, VPC endpoint ids (a private API's VPC), stage name, route key, method and path, integration target (connection type, link id, URI without login or query string) | resource policy, authorizers, authorization type, API keys, stage variables, log and method settings, integration headers, mappings, credentials, a login or query string in a URI |
 | VPC endpoint | id, VPC id, type, service name (read only to link a private API to its VPC) | the endpoint policy, DNS entries, every other field |
+| Network ACL (only with `COLLECT_SECURITY_RULES`) | id, name, default flag, VPC id, owner account, tags, subnets that use it; each entry's rule number, action, direction, protocol, port range, ICMP type and code, IPv4 or IPv6 range | every other field; nothing at all while the flag is off |
 | Load balancer | the load balancer object and its links | listeners and listener rules (not collected), any secret-named field or secret-shaped value |
 | Shield | subscription status and dates, protection id, name, protected resource, automatic response status | any secret-named field or secret-shaped value |
 | Direct Connect connection or LAG (not collected yet; KEEP-list, never plain) | id, name, state, location, bandwidth, owner account, region, LAG id, VLAN, tags | `macSecKeys` (MACsec CKN and secret ARN), `encryptionMode`, LOA content, every other field |
@@ -153,7 +157,8 @@ and never write a release number in a doc command. A pinned install writes
   `topo.mark_denied`, and only the sections it feeds keep their old rows.
 - A new AWS call gets its action in `ACTIONS`, its section in `_part`, and the
   sections built from its answer in `KEPT_WITH`
-  (`backend/collector/aws/permissions.py`).
+  (`backend/collector/aws/permissions.py`). A call made only with
+  `COLLECT_SECURITY_RULES` goes in `SECURITY_RULE_ACTIONS` instead.
 - Every settings write stays under `/settings/`, and nothing the map needs to
   read is there.
 - A node that belongs in a container and has none is never rendered.

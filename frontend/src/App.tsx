@@ -56,6 +56,8 @@ import { useTabAttention } from "./components/tabAttention";
 import InfoPanel from "./components/InfoPanel";
 import MapManual from "./components/MapManual";
 import IngressMapModal from "./components/IngressMapModal";
+import NetworkAclWindow from "./components/NetworkAclWindow";
+import { buildNetworkAcls } from "./providers/aws/networkAcl";
 import { awsMapManual } from "./providers/aws/mapManual";
 import { boardPalette, type RouteColorKey, type RouteColors } from "./providers/aws/boardPalette";
 import { initialRouteColors, saveRouteColors } from "./providers/aws/routeColors";
@@ -210,12 +212,21 @@ export default function App() {
   const appRef = useRef<HTMLDivElement>(null);
   const graphRef = useRef<TopologyGraphHandle>(null);
   // The map manual's sections, in the theme's board colours.
-  const manualSections = useMemo(() => awsMapManual(boardPalette(theme, routeColors)), [theme, routeColors]);
+  const networkAcls = useMemo(() => buildNetworkAcls(graph ?? { nodes: [], edges: [] }), [graph]);
+  const manualSections = useMemo(
+    () => awsMapManual(boardPalette(theme, routeColors), { networkAcls: networkAcls.size > 0 }),
+    [theme, routeColors, networkAcls],
+  );
   // While the manual is expanded, Escape and Alt are its own.
   const [manualCenter, setManualCenter] = useState(false);
   // The ingress object whose IngressMapModal is open.
   const [ingressMap, setIngressMap] = useState<IngressMapTarget | null>(null);
   const closeIngressMap = useCallback(() => setIngressMap(null), []);
+  // The subnet whose NetworkAclWindow is open. No ACL any more, no window.
+  const [aclSubnet, setAclSubnet] = useState<string | null>(null);
+  const closeNetworkAcl = useCallback(() => setAclSubnet(null), []);
+  const openAcl = aclSubnet ? networkAcls.get(aclSubnet) : undefined;
+  const selectedSubnet = selection?.kind === "node" ? selection.data.id : null;
   const staticRef = useRef<ExplorerViewHandle>(null);
   // The explorer's own search: it removes accounts that match nothing.
   const [explorerQuery, setExplorerQuery] = useState("");
@@ -784,6 +795,7 @@ export default function App() {
             onResetFilter={resetFilter}
             onAccountChange={setFocusedAccount}
             onOpenIngressMap={setIngressMap}
+            onOpenNetworkAcl={setAclSubnet}
             searchQuery={searchQuery}
           />
         )}
@@ -791,8 +803,10 @@ export default function App() {
         {!isIpam && (
           <InfoPanel
             selection={selection}
-            paused={inSettings || manualCenter || !!ingressMap}
+            paused={inSettings || manualCenter || !!ingressMap || !!openAcl}
             raised={!!ingressMap}
+            networkAcl={selectedSubnet ? networkAcls.get(selectedSubnet) : undefined}
+            onOpenNetworkAcl={() => setAclSubnet(selectedSubnet)}
             pinned={topologyMode === "static"}
           />
         )}
@@ -810,6 +824,7 @@ export default function App() {
         {ingressMap && (
           <IngressMapModal target={ingressMap} theme={theme} routeColors={routeColors} font={boardFont} onSelect={handleSelect} onClose={closeIngressMap} />
         )}
+        {openAcl && aclSubnet && <NetworkAclWindow acl={openAcl} subnetId={aclSubnet} theme={theme} onClose={closeNetworkAcl} />}
       </div>
     </div>
     {inSettings && (

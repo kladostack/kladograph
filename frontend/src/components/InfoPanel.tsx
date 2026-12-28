@@ -4,7 +4,8 @@ import type { GraphNode } from "../types";
 import type { Selection } from "./TopologyGraph";
 import { usePanelDrag } from "./usePanelDrag";
 import { useRailTip } from "./panelChrome";
-import { initialDetailRolled, saveDetailRolled } from "../detailWindow";
+import { DETAIL_DOCK_W, initialDetailRolled, saveDetailRolled } from "../detailWindow";
+import { aclKind, type NetworkAcl } from "../providers/aws/networkAcl";
 import { useEscapeLayer } from "./useEscapeLayer";
 
 interface Props {
@@ -16,6 +17,9 @@ interface Props {
   // Held open, docked, from the toolbar to the bottom of the screen: no
   // roll, no expand, Escape passes through (the account tree).
   pinned?: boolean;
+  // The selected subnet's network ACL, listed as a link to its window.
+  networkAcl?: NetworkAcl;
+  onOpenNetworkAcl?: () => void;
 }
 
 // Property keys rendered by dedicated sections (skipped by the generic table).
@@ -48,8 +52,8 @@ const ADDRESS_SCALARS = ["publicIp", "privateIp", "isPrimary"];
 // opaque and in the theme's own colours. An object under the docked window is
 // reached by holding Alt (see-through, clicks pass to the map) or by rolling
 // the window up.
-export default function InfoPanel({ selection, paused = false, raised = false, pinned = false }: Props) {
-  const drag = usePanelDrag(380, 300, 720, "west");
+export default function InfoPanel({ selection, paused = false, raised = false, pinned = false, networkAcl, onOpenNetworkAcl }: Props) {
+  const drag = usePanelDrag(DETAIL_DOCK_W, 300, 720, "west");
   const tip = useRailTip("below");
   const [peek, setPeek] = useState(false);
   const [rolled, setRolled] = useState(initialDetailRolled);
@@ -241,7 +245,7 @@ export default function InfoPanel({ selection, paused = false, raised = false, p
       {showBody && (
         <div className="detail-window-body info-panel-body">
           {selection ? (
-            <PanelBody selection={selection} />
+            <PanelBody selection={selection} networkAcl={networkAcl} onOpenNetworkAcl={onOpenNetworkAcl} />
           ) : (
             <div className="info-empty">Click an object on the map to read its details here.</div>
           )}
@@ -311,7 +315,27 @@ function AccountSection({ account }: { account: { id: string; name: string } }) 
   );
 }
 
-function PanelBody({ selection }: { selection: Selection }) {
+function NetworkAclSection({ acl, onOpen }: { acl: NetworkAcl; onOpen?: () => void }) {
+  return (
+    <div className="info-section">
+      <table className="prop-table">
+        <tbody>
+          <tr>
+            <td className="prop-key">Network ACL</td>
+            <td>
+              <button type="button" className="info-link" onClick={onOpen}>
+                {acl.name}
+              </button>{" "}
+              <span className="info-link-note">({aclKind(acl)})</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function PanelBody({ selection, networkAcl, onOpenNetworkAcl }: Pick<Props, "selection" | "networkAcl" | "onOpenNetworkAcl">) {
   if (!selection) {
     return <div className="info-empty">Select a node or link to see details.</div>;
   }
@@ -338,6 +362,7 @@ function PanelBody({ selection }: { selection: Selection }) {
         <WafWebAclSection node={node} />
         <ShieldTierSection node={node} />
         <NodeHighlights node={node} />
+        {networkAcl && <NetworkAclSection acl={networkAcl} onOpen={onOpenNetworkAcl} />}
         <ListSections properties={node.properties} />
         <PropertyTable properties={node.properties} skip={skipKeys(node.properties, node.label)} />
         <TagsSection tags={node.properties["tags"]} name={name} />

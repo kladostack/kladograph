@@ -165,6 +165,27 @@ KEEP: dict[str, dict[str, Any]] = {
     "ApiGatewayVpcLink": {"id": True, "targetArns": True},
     # Only what links a private API to its VPC. Never the endpoint policy.
     "VpcEndpoint": {"VpcEndpointId": True, "VpcId": True, "VpcEndpointType": True, "ServiceName": True},
+    # The rule entries are the one stored rule content (COLLECT_SECURITY_RULES).
+    "NetworkAcl": {
+        "NetworkAclId": True,
+        "VpcId": True,
+        "IsDefault": True,
+        "OwnerId": True,
+        "Tags": True,
+        "Associations": [{"SubnetId": True}],
+        "Entries": [
+            {
+                "RuleNumber": True,
+                "RuleAction": True,
+                "Egress": True,
+                "Protocol": True,
+                "CidrBlock": True,
+                "Ipv6CidrBlock": True,
+                "PortRange": {"From": True, "To": True},
+                "IcmpTypeCode": {"Type": True, "Code": True},
+            }
+        ],
+    },
 }
 
 # Network objects with no rule, policy, or credential field. They still pass the net.

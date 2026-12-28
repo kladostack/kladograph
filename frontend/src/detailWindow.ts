@@ -1,6 +1,10 @@
 // How opaque the docked detail window's glass is, 0.4 to 1. Its text stays
 // solid. The shell reads it from `--detail-alpha` on the root element.
 
+// Its docked width until the reader drags it. The map keeps this much clear
+// where an object must not lie under the window.
+export const DETAIL_DOCK_W = 380;
+
 export const DETAIL_ALPHA_DEFAULT = 0.75;
 export const DETAIL_ALPHA_MIN = 0.4;
 export const DETAIL_ALPHA_MAX = 1;

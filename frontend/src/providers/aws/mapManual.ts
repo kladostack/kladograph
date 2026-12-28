@@ -52,7 +52,8 @@ const OBJECTS: [label: string, name: string, text: string][] = [
 const iconOf = (label: string): string | undefined =>
   label === "Vpc" ? DRAWN_ICONS.Vpc : label === "NatGateway" || label === "InternetGateway" ? DRAWN_ICONS[label] : getAccountViewIcon(label);
 
-export function awsMapManual(p: BoardPalette): ManualSection[] {
+// `networkAcls`: the graph holds network ACLs, so the map can show one.
+export function awsMapManual(p: BoardPalette, { networkAcls = false } = {}): ManualSection[] {
   return [
     {
       title: "Routes",
@@ -80,6 +81,9 @@ export function awsMapManual(p: BoardPalette): ManualSection[] {
       title: "Objects",
       rows: [
         ...OBJECTS.map(([label, name, text]) => ({ name, text, icon: iconOf(label) })),
+        ...(networkAcls
+          ? [{ name: "Network ACL", text: "Detailed view: the rules in front of the selected subnet. A click opens them.", icon: DRAWN_ICONS.NetworkAcl }]
+          : []),
         { name: "Hand badge", text: "Detailed view: an ingress object. A click opens its ingress map. Muted: not clickable.", icon: "/icons/hand-click.svg" },
       ],
     },

@@ -1648,6 +1648,217 @@ select {
   }
 }
 
+/* NetworkAclWindow: the ingress map's frame. Left, the ACL and the subnets
+   that use it. Right, its ingress and egress rules side by side. */
+.imap.acl-window {
+  top: calc(50% + 13px);
+  height: min(940px, calc(100% - 160px));
+}
+
+.acl-window-of {
+  margin-left: 8px;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.acl-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.acl-side,
+.acl-main {
+  overflow-y: auto;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+
+.acl-side {
+  flex-shrink: 0;
+  width: 310px;
+  padding: 20px 18px;
+  border-right: 1px solid var(--border);
+}
+
+.acl-name {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.acl-id {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.acl-side p {
+  margin: 10px 0 22px;
+}
+
+.acl-side h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+.acl-side h3 span {
+  margin-left: 4px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.acl-side ul,
+.acl-col ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.acl-side li {
+  display: flex;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.acl-side li.is-here {
+  background: var(--lit-fill);
+  color: var(--lit-text);
+  font-weight: 600;
+}
+
+.acl-side li code {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+.acl-side li i {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  margin-top: 3px;
+  border-radius: 3px;
+}
+
+.acl-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 28px;
+  padding: 18px 24px 24px;
+  background: var(--bg);
+}
+
+.acl-col {
+  min-width: 0;
+}
+
+.acl-col h3 {
+  margin: 0 0 12px;
+  font-family: var(--font-display);
+  font-size: 16px;
+}
+
+.acl-col h3 span {
+  margin-left: 6px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.acl-row {
+  display: grid;
+  grid-template-columns: 44px 74px minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 0 10px;
+  align-items: baseline;
+}
+
+.acl-col-head {
+  padding: 0 12px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.acl-col li {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-bottom-width: 0;
+  background: var(--panel);
+}
+
+.acl-col li:first-child {
+  border-radius: 8px 8px 0 0;
+}
+
+.acl-col li:last-child {
+  border-bottom-width: 1px;
+  border-radius: 0 0 8px 8px;
+}
+
+.acl-col li.is-last {
+  background: var(--soft-fill);
+}
+
+.acl-number {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.acl-action {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.acl-action svg {
+  width: 13px;
+  height: 13px;
+  margin-right: 6px;
+  vertical-align: -1.5px;
+}
+
+.acl-col code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.acl-col code em {
+  display: block;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-style: normal;
+  color: var(--muted);
+}
+
+/* A value in the detail window that opens a window of its own. */
+.info-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.info-link-note {
+  display: inline-block;
+  word-break: normal;
+}
+
 .ingress-map-tip {
   position: absolute;
   z-index: 4;
@@ -2119,6 +2330,8 @@ select {
   padding: 8px 10px;
   border-radius: 6px;
   font-size: 12px;
+  /* The same size wherever it sits: near the right edge it would shrink. */
+  width: max-content;
   max-width: 240px;
   box-shadow: 0 6px 18px var(--tip-shadow);
   z-index: 10;

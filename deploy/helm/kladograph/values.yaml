@@ -70,6 +70,10 @@ collector:
   # `0` means manual, so the collector waits for **Collect now** in the map.
   # With an interval set, the map's toolbar can still switch to manual.
   intervalSeconds: 10800
+  # -- Also collect network ACLs and their rules. The read-only role then
+  # needs one more policy, `deploy/iam/read-only-role-security-rules.json`.
+  # Turned off again, the next collection of each account removes them.
+  securityRules: false
   # -- Collector container resources.
   resources: {}
   # -- Extra environment variables for the collector, as a list of `name`

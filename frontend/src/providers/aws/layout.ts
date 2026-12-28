@@ -1,5 +1,7 @@
 import type { Core, EdgeSingular, NodeCollection, NodeSingular } from "cytoscape";
 
+import { DETAIL_DOCK_W } from "../../detailWindow";
+import { SECURITY_SLOT_CLASS, type SecurityKind } from "./securityObjects";
 import {
   DetailViewRoutingTierRule,
   DetailViewTierRule,
@@ -235,6 +237,19 @@ export const VPC_REGION_PAD = 18;
 export const PEER_ACCOUNT_PAD = 18;
 // Screen pixels each block keeps clear inside its grid cells.
 const GRID_PAD = 12;
+// The security objects right of an open VPC's container, a collapsed VPC
+// tile's size each: the gap to the container and between the two. The upper
+// place is the security groups', the lower one the network ACL's.
+const SECURITY_SIZE = VPC_ICON_SIZE + 2 * VPC_TILE_PAD;
+const SECURITY_GAP = 16;
+const SECURITY_STEP = 34;
+const SECURITY_ROOM = SECURITY_GAP + SECURITY_SIZE;
+// The least the open container reaches right of the backbone when it slides
+// left to make that room: the backbone still comes down inside it.
+const SPINE_KEEP = 40;
+// Below this canvas width the docked detail window takes most of the page,
+// and no room is kept beside it.
+const DOCK_MIN_CANVAS_W = 1100;
 // Class of every object on the account view's board and ingress table. The
 // stylesheet repeats this name; style.ts cannot import layout.ts.
 export const ACCOUNT_OBJ_CLASS = "acct-obj";
@@ -2548,11 +2563,26 @@ function layoutAccountView(
   const vpcH = draftTier ? VPC_LINE_INSET + vpcLinesH + VPC_REGION_DROP + peerHead + Math.max(draftTier.h, colH) : 0;
   // Each side of the VPC row, and the open container, fit in half the page,
   // the ingress column with the left side.
+  // Beside an open container with security objects, the layout keeps their
+  // place clear of the docked detail window, rolled up or not. The container
+  // slides left of the backbone for it rather than shrink the page.
+  const secured = vpcs.some((v) => v.data("collapsed") !== true && v.data("hasSecurityObjects") === true);
+  const dockRoom = Math.max(1, halfRoom - (cw >= DOCK_MIN_CANVAS_W ? DETAIL_DOCK_W : 0));
+  const slideAt = (tier: VpcTierPack, zoom: number) =>
+    secured ? Math.min(Math.max(0, tier.openRightW + SECURITY_ROOM - dockRoom / zoom), Math.max(0, tier.openRightW - SPINE_KEEP)) : 0;
+  const openFit = (tier: VpcTierPack) =>
+    secured
+      ? Math.min(
+          halfRoom / Math.max(tier.openLeftW + colW + titleRoom, 1),
+          (halfRoom + dockRoom) / Math.max(tier.openLeftW + tier.openRightW + SECURITY_ROOM + colW + titleRoom, 1),
+          dockRoom / (SPINE_KEEP + SECURITY_ROOM),
+        )
+      : halfRoom / Math.max(Math.max(tier.openLeftW, tier.openRightW) + colW + titleRoom, 1);
   const vpcFit = draftTier
     ? Math.min(
         Math.max(1, halfRoom - boneHalf) / Math.max(draftTier.leftW + colW + titleRoom, 1),
         Math.max(1, halfRoom - boneHalf) / Math.max(draftTier.rightW, 1),
-        halfRoom / Math.max(draftTier.openHalfW + colW + titleRoom, 1),
+        openFit(draftTier),
       )
     : Infinity;
   const zoomFor = (plan: ReturnType<typeof planAccountBoard>) => {
@@ -2590,11 +2620,13 @@ function layoutAccountView(
   const spineX = (boneRect.x1 + boneRect.x2) / 2;
   const inner = (boneRect.x2 - boneRect.x1) / 2;
   const tier = draftTier ? packVpcTier(vpcs, inner, moveBy, peers) : null;
+  const slide = tier ? slideAt(tier, zoom) : 0;
+  const openReach = tier ? (secured ? tier.openLeftW + slide : Math.max(tier.openLeftW, tier.openRightW)) : 0;
 
   // One title column for every tier: left of the leftmost object on the page.
   const coreDraft = planAccountBoard(objects, columns, m);
   const tableLeft = spineX - inner - Math.max(coreDraft.leftW, routingDraft.leftW);
-  const leftmost = tier ? Math.min(tableLeft, spineX - Math.max(inner + tier.leftW, tier.openHalfW) - colW) : tableLeft;
+  const leftmost = tier ? Math.min(tableLeft, spineX - Math.max(inner + tier.leftW, openReach) - colW) : tableLeft;
   const titleX = titleColumnX(leftmost, pageW, m, coreRect.x1 + pad);
   const bands = { bandX1: coreRect.x1, bandX2: coreRect.x2 };
   const put = (it: { x: number; y: number; w: number; h: number; cls: string; data: Record<string, unknown> }) =>
@@ -2656,7 +2688,7 @@ function layoutAccountView(
   // The packed tier's spine is at x = 0 and its top at y = 0.
   const dx = spineX;
   const dy = lineY + vpcLinesH + VPC_REGION_DROP + peerHead;
-  for (const spot of tier.spots) moveBy(spot.node, dx, dy);
+  for (const spot of tier.spots) moveBy(spot.node, spot.open ? dx - slide : dx, dy);
   const tierBottom = dy + tier.h;
   const banded = tiersAbove % 2 === 1;
   if (banded) {
@@ -2743,6 +2775,20 @@ function layoutAccountView(
       track(x, (from.y + turnY) / 2, TRACE_W, turnY - from.y);
       track((x + tx) / 2, turnY, Math.abs(tx - x) + TRACE_W, TRACE_W);
       track(tx, (turnY + box.y1) / 2, TRACE_W, box.y1 - turnY);
+    }
+
+    if (secured) {
+      const at = (kind: SecurityKind, side: 1 | -1) =>
+        scene.add(
+          "board",
+          box.x2 + SECURITY_GAP + SECURITY_SIZE / 2,
+          (box.y1 + box.y2) / 2 + (side * (SECURITY_SIZE + SECURITY_STEP)) / 2,
+          SECURITY_SIZE,
+          SECURITY_SIZE,
+          SECURITY_SLOT_CLASS,
+          { kind, vpcId: id },
+        );
+      at("acl", 1);
     }
 
     const interior = wireVpcInterior(cy, scene, vpc, KINDS.map(busX));
@@ -2989,8 +3035,9 @@ interface VpcTierPack {
   // Beyond the backbone block's edge, on either side.
   leftW: number;
   rightW: number;
-  // The open container's reach either side of the spine.
-  openHalfW: number;
+  // The open container's reach left and right of the spine.
+  openLeftW: number;
+  openRightW: number;
   h: number;
   spots: VpcSpot[];
   rects: VpcRegionRect[];
@@ -3327,7 +3374,8 @@ function packVpcTier(
     peerW = x - edge;
   }
   let h = peers.length > 0 ? rowBottom + PEER_ACCOUNT_PAD : rowBottom;
-  let openHalfW = 0;
+  let openLeftW = 0;
+  let openRightW = 0;
   const open = vpcs.find(isOpen);
   if (open) {
     const box = withLabel(open);
@@ -3335,7 +3383,8 @@ function packVpcTier(
     const spineDx = Number(open.scratch("_spineDx") ?? box.w / 2);
     const containerTop = toggleY + VPC_TOGGLE_D / 2 + VPC_TRACK_GAP;
     place(open, -spineDx, containerTop);
-    openHalfW = Math.max(spineDx, box.w - spineDx);
+    openLeftW = spineDx;
+    openRightW = box.w - spineDx;
     // Its internet gateway hangs under the container, outside it.
     const igwH = Math.max(
       0,
@@ -3345,7 +3394,7 @@ function packVpcTier(
     );
     h = containerTop + box.h + igwH + VPC_REGION_PAD;
   }
-  return { leftW: lw + VPC_REGION_PAD, rightW: Math.max(rw + VPC_REGION_PAD, peerW), openHalfW, h, spots, rects, peerRects, toggleY, icon };
+  return { leftW: lw + VPC_REGION_PAD, rightW: Math.max(rw + VPC_REGION_PAD, peerW), openLeftW, openRightW, h, spots, rects, peerRects, toggleY, icon };
 }
 
 const peerAccountOf = (v: NodeSingular) => String(v.data("accountId") ?? "");

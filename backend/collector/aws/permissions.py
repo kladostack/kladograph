@@ -48,6 +48,12 @@ ACTIONS: dict[str, str] = {
     "ListProtections": "shield:ListProtections",
 }
 
+# Calls made only with COLLECT_SECURITY_RULES. Their policy is optional and on
+# its own, in deploy/iam/read-only-role-security-rules.json.
+SECURITY_RULE_ACTIONS: dict[str, str] = {
+    "DescribeNetworkAcls": "ec2:DescribeNetworkAcls",
+}
+
 # The parts of a scan.
 CLOUDFRONT = "cloudfront"
 WAF_GLOBAL = "waf-global"
@@ -61,6 +67,7 @@ VPC_PEERINGS = "vpc-peerings"
 ZONES = "availability-zones"
 VPCS = "vpcs"
 SUBNETS = "subnets"
+NETWORK_ACLS = "network-acls"
 INTERNET_GATEWAYS = "internet-gateways"
 NAT_GATEWAYS = "nat-gateways"
 VPN_GATEWAYS = "vpn-gateways"
@@ -105,4 +112,5 @@ def denied_action(exc: Exception) -> str | None:
         return None
     if exc.response.get("Error", {}).get("Code", "") not in DENIED_CODES:
         return None
-    return ACTIONS.get(exc.operation_name, exc.operation_name)
+    name = exc.operation_name
+    return ACTIONS.get(name) or SECURITY_RULE_ACTIONS.get(name, name)

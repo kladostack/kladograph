@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     # Optional "accountId:alias,accountId:alias" map so shared resources owned by
     # another account (e.g. a shared TGW) can be labelled with a readable alias.
     account_aliases_raw: str = Field(default="", alias="ACCOUNT_ALIASES")
+    # Also collect network ACLs with their rules. Off makes none of those calls,
+    # and the next scan of each account removes what an earlier scan stored.
+    collect_security_rules: bool = Field(default=False, alias="COLLECT_SECURITY_RULES")
 
     # --- Collector ---
     # 0 is manual: the collector waits for Collect now in the map.

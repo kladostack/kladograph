@@ -18,6 +18,8 @@ export const DRAWN_ICONS = {
   WafWebAcl: "/icons/drawn/waf.svg",
   ShieldTier: "/icons/drawn/shield.svg",
   TgwRouteTable: "/icons/drawn/route-table.svg",
+  // The legend's copy. The map and the window draw it in the theme's colours.
+  NetworkAcl: "/icons/drawn/network-acl.svg",
 } as const;
 
 // Leaf / backbone node icons (containers Region/VPC/AZ are drawn as boxes).

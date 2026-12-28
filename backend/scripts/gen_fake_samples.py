@@ -544,6 +544,85 @@ class Builder:
         if datas:
             table(f"{prefix}-logging", datas, common())
 
+    def emit_network_acls(self) -> None:
+        """One default ACL per VPC. Some VPCs also have custom ones, by role."""
+        for acct in self.accounts:
+            for vpc in acct.vpcs:
+                self._vpc_network_acls(vpc)
+
+    def _vpc_network_acls(self, vpc: Vpc) -> None:
+        def entry(number: int, action: str, egress: bool, protocol: str, cidr: str, **more: Any) -> dict[str, Any]:
+            source = {"Ipv6CidrBlock": cidr} if ":" in cidr else {"CidrBlock": cidr}
+            return {"RuleNumber": number, "RuleAction": action, "Egress": egress, "Protocol": protocol, **source, **more}
+
+        def ports(first: int, last: int | None = None) -> dict[str, Any]:
+            return {"PortRange": {"From": first, "To": last or first}}
+
+        def icmp(kind: int, code: int) -> dict[str, Any]:
+            return {"IcmpTypeCode": {"Type": kind, "Code": code}}
+
+        def last(ipv6: bool) -> list[dict[str, Any]]:
+            return [entry(number, "deny", egress, "-1", cidr) for egress in (True, False)
+                    for number, cidr in ((32767, "0.0.0.0/0"), (32768, "::/0")) if ipv6 or number == 32767]
+
+        anywhere, ephemeral = "0.0.0.0/0", ports(1024, 65535)
+        rules: dict[str, list[dict[str, Any]]] = {
+            # Two denied ranges are read before the rule that allows everyone.
+            "public": [
+                entry(50, "deny", False, "-1", "198.51.100.0/24"),
+                entry(60, "deny", False, "6", "203.0.113.128/25", **ports(443)),
+                entry(100, "allow", False, "6", anywhere, **ports(80)),
+                entry(110, "allow", False, "6", anywhere, **ports(443)),
+                entry(111, "allow", False, "6", "::/0", **ports(443)),
+                entry(120, "allow", False, "1", anywhere, **icmp(8, -1)),
+                entry(121, "allow", False, "58", "::/0", **icmp(-1, -1)),
+                entry(130, "allow", False, "17", SUPERNET, **ports(53)),
+                entry(140, "allow", False, "6", anywhere, **ephemeral),
+                entry(100, "allow", True, "-1", anywhere),
+                entry(101, "allow", True, "-1", "::/0"),
+                *last(ipv6=True),
+            ],
+            "data": [
+                entry(90, "deny", False, "6", str(ipaddress.ip_network(vpc.cidr).supernet(new_prefix=20)), **ports(22)),
+                entry(100, "allow", False, "6", vpc.cidr, **ports(5432)),
+                entry(110, "allow", False, "6", vpc.cidr, **ports(6379, 6380)),
+                entry(120, "allow", False, "1", SUPERNET, **icmp(3, 4)),
+                entry(100, "allow", True, "6", vpc.cidr, **ephemeral),
+                *last(ipv6=False),
+            ],
+            "shared": [
+                entry(100, "allow", False, "-1", SUPERNET),
+                entry(200, "allow", False, "6", anywhere, **ephemeral),
+                entry(210, "allow", False, "17", anywhere, **ephemeral),
+                entry(100, "allow", True, "-1", anywhere),
+                *last(ipv6=False),
+            ],
+        }
+        # Role -> ACL -> the subnet tiers that use it. Other subnets use the default.
+        custom = {
+            "app": {"public": ("public",), "data": ("data",)},
+            "edge": {"public": ("public",)},
+            "srv": {"shared": ("public", "private", "data")},
+        }.get(vpc.role, {})
+        tier_acl = {tier: name for name, tiers in custom.items() for tier in tiers}
+        prefix = vpc.name.removesuffix("-vpc")
+
+        def emit(name: str | None, entries: list[dict[str, Any]]) -> None:
+            acl = self.g.aws_id("acl")
+            vpc.account.add("NetworkAcl", acl, vpc.region, {
+                "Associations": [
+                    {"NetworkAclAssociationId": self.g.aws_id("aclassoc"), "NetworkAclId": acl, "SubnetId": s.id}
+                    for s in vpc.subnets if tier_acl.get(s.tier) == name
+                ],
+                "Entries": entries, "IsDefault": name is None, "NetworkAclId": acl, "VpcId": vpc.id,
+                "OwnerId": vpc.account.id, "Tags": tags(Name=f"{prefix}-{name}-acl") if name else [],
+            })
+
+        emit(None, [entry(100, "allow", True, "-1", anywhere), entry(100, "allow", False, "-1", anywhere),
+                    *last(ipv6=False)])
+        for name in custom:
+            emit(name, rules[name])
+
     def _zone_id(self, acct: Account, az: str) -> str:
         region = az[:-1]
         short, letters = REGION_AZS[region]
@@ -1134,6 +1213,8 @@ class Builder:
                 self.emit_waf(acct)
                 self.emit_shield(acct)
         self.build_vpc_only()
+        with self._own_stream("network-acls"):
+            self.emit_network_acls()
 
 
 # ---------------------------------------------------------------------------
@@ -1180,7 +1261,10 @@ def check(builder: Builder) -> list[str]:
                           or route.get("VpcPeeringConnectionId") or route.get("GatewayId"))
                 if target not in targets:
                     errors.append(f"{acct.id}: {rtb_id} routes to unknown {target}")
-        for rtype in ("InternetGateway", "NatGateway", "LoadBalancer"):
+        used = Counter(a["SubnetId"] for acl in index["NetworkAcl"].values() for a in acl["Associations"])
+        if any(used[sid] != 1 for sid in subnets) or set(used) - set(subnets):
+            errors.append(f"{acct.id}: a subnet without exactly one network ACL")
+        for rtype in ("InternetGateway", "NatGateway", "LoadBalancer", "NetworkAcl"):
             for item_id, item in index[rtype].items():
                 vpc_id = item.get("VpcId") or (item.get("Attachments") or [{}])[0].get("VpcId")
                 if vpc_id not in vpcs:

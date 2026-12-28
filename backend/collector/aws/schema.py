@@ -57,6 +57,9 @@ NODE_ID_KEYS: dict[str, str] = {
     "WafWebAcl": "webAclArn",
     # One Shield Advanced protection of one resource, in one account.
     "ShieldProtection": "protectionId",
+    # A shared subnet's ACL belongs to the VPC owner. Collected only with
+    # COLLECT_SECURITY_RULES.
+    "NetworkAcl": "nodeId",
 }
 
 # Label -> properties holding an address range in use (a CIDR string or a
@@ -98,5 +101,8 @@ REL_HAS_API_GATEWAY = "HAS_API_GATEWAY"
 REL_PROTECTS = "PROTECTS"
 # An API Gateway route or method that forwards to a load balancer.
 REL_INTEGRATES_WITH = "INTEGRATES_WITH"
+# Every VPC has one or more network ACLs, and each subnet uses exactly one.
+REL_HAS_NETWORK_ACL = "HAS_NETWORK_ACL"
+REL_USES_NETWORK_ACL = "USES_NETWORK_ACL"
 REL_USES = "USES"
 REL_CONNECTS = "CONNECTS"

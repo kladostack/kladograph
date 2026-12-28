@@ -1,6 +1,7 @@
 import type { Core, NodeCollection, NodeSingular } from "cytoscape";
 
 import { INGRESS_LABELS } from "./overviewWalk";
+import { SECURITY_SLOT_CLASS, type SecurityFocus, type SecurityKind } from "./securityObjects";
 
 export const INGRESS_ROW_SEL = INGRESS_LABELS.map((label) => `.${label}`).join(", ");
 
@@ -142,6 +143,9 @@ export class BoardScene {
   // The hovered / selected object itself, and the peered VPCs, per kind.
   private toneHover: { self: string | null; peers: ReadonlySet<string> } = { self: null, peers: new Set() };
   private toneSelect: { self: string | null; peers: ReadonlySet<string> } = { self: null, peers: new Set() };
+  // Account view: the security object on show, and the one under the pointer.
+  private security: SecurityFocus | null = null;
+  private securityHot: SecurityKind | null = null;
   // Overview: the toolbar search query (lower case, "" for none). Core cards
   // whose title or account id contain it get the search border.
   private search = "";
@@ -248,6 +252,37 @@ export class BoardScene {
 
   flowsOn(): ReadonlySet<string> {
     return this.flows;
+  }
+
+  // The same selection again is no change: the object does not turn twice.
+  setSecurityFocus(focus: SecurityFocus | null): void {
+    if (this.security && focus && this.security.ownerId === focus.ownerId && this.security.kind === focus.kind) {
+      Object.assign(this.security, focus);
+      return;
+    }
+    if (this.security === focus) return;
+    this.security = focus;
+    this.securityHot = null;
+    this.touch();
+  }
+
+  securityFocus(): SecurityFocus | null {
+    return this.security;
+  }
+
+  setSecurityHover(kind: SecurityKind | null): void {
+    if (kind === this.securityHot) return;
+    this.securityHot = kind;
+    this.touch();
+  }
+
+  securityHover(): SecurityKind | null {
+    return this.securityHot;
+  }
+
+  // Where the layout put an object: beside this VPC's open container.
+  securitySlot(kind: SecurityKind, vpcId: string): SceneItem | null {
+    return this.board.find((i) => i.hasClass(SECURITY_SLOT_CLASS) && i.data("kind") === kind && i.data("vpcId") === vpcId) ?? null;
   }
 
   setSearch(query: string): void {

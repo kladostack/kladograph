@@ -58,6 +58,7 @@ _SAMPLE_TYPES: tuple[str, ...] = tuple(
             "InternetGateway",
             "LoadBalancer",
             "NatGateway",
+            "NetworkAcl",
             "RouteTable",
             "ShieldProtection",
             "ShieldSubscription",
@@ -105,6 +106,7 @@ _LIST_CALLS: dict[tuple[str, str], tuple[str, str]] = {
     ("ec2", "describe_customer_gateways"): ("CustomerGateway", "CustomerGateways"),
     ("ec2", "describe_vpn_connections"): ("VpnConnection", "VpnConnections"),
     ("ec2", "describe_route_tables"): ("RouteTable", "RouteTables"),
+    ("ec2", "describe_network_acls"): ("NetworkAcl", "NetworkAcls"),
     ("ec2", "describe_vpc_endpoints"): ("VpcEndpoint", "VpcEndpoints"),
     ("elbv2", "describe_load_balancers"): ("LoadBalancer", "LoadBalancers"),
 }

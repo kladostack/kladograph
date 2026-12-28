@@ -427,6 +427,14 @@ def _collect_region(
         _collect_vpcs(ec2, region, account_id, topo, sink)
     with _part(topo, part.SUBNETS, region):
         _collect_subnets(ec2, region, account_id, topo, routing, assoc_by_vpc, pcx_index, sink)
+    if get_settings().collect_security_rules:
+        # Detail on subnets the scan already has: a failure must not skip the rest.
+        try:
+            with _part(topo, part.NETWORK_ACLS, region):
+                _collect_network_acls(ec2, region, account_id, topo, sink)
+        except Exception:  # noqa: BLE001 - the region goes on without its ACLs
+            logger.exception("Failed to collect network ACLs in %s", region)
+            topo.mark_incomplete(f"network acls {region}")
     with _part(topo, part.VPC_PEERINGS, region):
         _collect_vpc_peerings(topo, pcx_index)
     owned_tgw_ids: list[str] = []
@@ -928,6 +936,67 @@ def _collect_transit_gateway_peerings(
         if not req_node or not acc_node:
             continue
         topo.add_edge(schema.REL_PEERS_WITH, "TransitGateway", req_node, "TransitGateway", acc_node)
+
+
+def _network_acl_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    """One rule as a flat row, only with the fields it has."""
+    ports = entry.get("PortRange") or {}
+    icmp = entry.get("IcmpTypeCode") or {}
+    row = {
+        "ruleNumber": entry.get("RuleNumber"),
+        "action": entry.get("RuleAction"),
+        "egress": bool(entry.get("Egress")),
+        "protocol": entry.get("Protocol"),
+        "cidr": entry.get("CidrBlock") or entry.get("Ipv6CidrBlock"),
+        "fromPort": ports.get("From"),
+        "toPort": ports.get("To"),
+        "icmpType": icmp.get("Type"),
+        "icmpCode": icmp.get("Code"),
+    }
+    return {key: value for key, value in row.items() if value is not None}
+
+
+def _collect_network_acls(
+    ec2, region: str, account_id: str, topo: Topology, sink: Any = None
+) -> None:
+    for acl in _paginate(ec2, "describe_network_acls", "NetworkAcls"):
+        acl_id = acl.get("NetworkAclId")
+        _record(sink, "NetworkAcl", acl_id, region, acl)
+        if not acl_id:
+            continue
+        node_id = _view_key(account_id, acl_id)
+        # The order AWS checks them in: the lowest number first.
+        entries = sorted(
+            (_network_acl_entry(entry) for entry in acl.get("Entries") or []),
+            key=lambda row: (row["egress"], row.get("ruleNumber", 0)),
+        )
+        topo.add_node(
+            "NetworkAcl",
+            node_id,
+            networkAclId=acl_id,
+            name=_tag_name(acl.get("Tags")),
+            isDefault=bool(acl.get("IsDefault")),
+            vpcId=_stored(acl.get("VpcId")),
+            ownerAccountId=_stored(acl.get("OwnerId")),
+            accountId=account_id,
+            region=region,
+            entries=entries or None,
+            tags=_tags(acl.get("Tags")),
+        )
+        if acl.get("VpcId"):
+            topo.add_edge(
+                schema.REL_HAS_NETWORK_ACL, "Vpc", _view_key(account_id, acl["VpcId"]), "NetworkAcl", node_id
+            )
+        for association in acl.get("Associations") or []:
+            subnet_id = association.get("SubnetId")
+            if subnet_id:
+                topo.add_edge(
+                    schema.REL_USES_NETWORK_ACL,
+                    "Subnet",
+                    _view_key(account_id, subnet_id),
+                    "NetworkAcl",
+                    node_id,
+                )
 
 
 def _collect_internet_gateways(
