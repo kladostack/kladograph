@@ -37,6 +37,7 @@ from botocore.exceptions import (
 )
 
 from .fetch import AccountSession, _resolve_account_alias
+from .permissions import DENIED_CODES
 
 logger = logging.getLogger(__name__)
 
@@ -62,8 +63,6 @@ _LOGIN_CODES = {
     # SSO portal (GetRoleCredentials): the cached SSO token is no longer valid.
     "UnauthorizedException",
 }
-# ForbiddenException: the SSO user has no access to that role in that account.
-_DENIED_CODES = {"AccessDenied", "AccessDeniedException", "UnauthorizedOperation", "ForbiddenException"}
 _ACCOUNT_ID = re.compile(r"^\d{12}$")
 _ARN_ACCOUNT = re.compile(r"^arn:aws[a-z-]*:iam::(\d{12}):")
 # The role behind an assumed-role identity (IRSA, Pod Identity, instance profile).
@@ -110,7 +109,7 @@ def _error_kind(exc: Exception) -> str:
         code = exc.response.get("Error", {}).get("Code", "")
         if code in _LOGIN_CODES:
             return NEEDS_LOGIN
-        if code in _DENIED_CODES:
+        if code in DENIED_CODES:
             return DENIED
     return FAILED
 

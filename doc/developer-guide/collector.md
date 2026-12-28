@@ -68,6 +68,10 @@ to warn. It also holds the shared resources whose owner was not collected.
 The states are `ok`, `needs_login`, `denied`, `no_profile`, `no_samples`, and
 `failed`.
 
+An account that was collected with some calls refused stays `ok` and carries
+`missingActions`, the permissions its role lacks. The map shows one warning for
+all accounts that lack the same permissions.
+
 The status is not topology. The label is not in `NODE_ID_KEYS`, has no
 `_owningAccount`, and is never pruned. It holds no credentials and no
 provider error text. A write bumps `_Meta {id: 'collector'}`, never the
@@ -153,7 +157,7 @@ manual schedule never stalls.
 The map turns alerts into notices in `frontend/src/notices.ts`. Every
 `critical` alert is an error except `live-updates-lost`, which is a warning,
 and an `info` alert is an info. Accounts that could not be opened, sign-ins,
-and missing owners are warnings. Accounts skipped on purpose are one info.
+missing owners, and missing permissions are warnings. Accounts skipped on purpose are one info.
 
 While Memgraph is down, `/stream` stays open and sends one `collector` event
 with the version `database-down`, so the map reads the status at once. The
@@ -203,8 +207,35 @@ SSO session, such as SAML tools and keys, keep their command hint.
 3. Delete edges, then nodes, owned by this account and this provider whose
    `_lastRun` is not this run. A row with no `provider` yet is included, so
    data written before the stamp is still pruned. Shared containers are
-   never deleted here.
+   never deleted here. A failed or denied call limits this step, as described
+   in [Failed and denied calls](#failed-and-denied-calls).
 4. Set `_Meta.updatedAt` so the API stream fires.
+
+### Failed and denied calls
+
+A call that fails must not delete what it could not read. What is kept depends
+on why it failed:
+
+| Failure | What is pruned | Reported |
+|---|---|---|
+| The role lacks the permission | Every section except the ones the call feeds | `missingActions` in the collector status |
+| Anything else, such as a timeout | Nothing in this account | The collector log |
+
+A section is one part of the scan, such as the NAT gateways of one region. The
+collector opens it with `topo.section`, and the writer stamps its name on each
+row as `_sections`. A row that several sections write carries all their names,
+and it is kept while any of them could not be read.
+
+A denied call goes to `topo.mark_denied` with the sections to keep. These are
+its own section and the ones built from its answer. For example, links to a
+load balancer are found only when the load balancers were read, so the web ACL
+section is kept too. On AWS, `KEPT_WITH` in `aws/permissions.py` lists these,
+and `ACTIONS` maps each call to its IAM action.
+
+A row written before `_sections` existed could belong to any section. It is
+pruned only by a scan with no denied call.
+
+### Queries and connections
 
 When the collector process exits, it closes the Bolt driver, which shuts the
 connection pool. Each query already returns its session to the pool. Closing

@@ -148,8 +148,12 @@ and never write a release number in a doc command. A pinned install writes
   public contracts. Change them only when the change is asked for.
 - Every write is `MERGE` on the label's id key, safe to re-run. Internal
   properties start with `_` and are stripped by the API.
-- Pruning removes only the scanning account's stale rows. A partial scan
-  never prunes: a section whose call fails calls `topo.mark_incomplete`.
+- Pruning removes only the scanning account's stale rows. A failed call calls
+  `topo.mark_incomplete`, and that account is not pruned. A denied call calls
+  `topo.mark_denied`, and only the sections it feeds keep their old rows.
+- A new AWS call gets its action in `ACTIONS`, its section in `_part`, and the
+  sections built from its answer in `KEPT_WITH`
+  (`backend/collector/aws/permissions.py`).
 - Every settings write stays under `/settings/`, and nothing the map needs to
   read is there.
 - A node that belongs in a container and has none is never rendered.

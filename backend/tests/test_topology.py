@@ -52,6 +52,35 @@ def test_mark_incomplete_keeps_each_part_once() -> None:
     assert topo.incomplete == ["region eu-central-1", "shield"]
 
 
+def test_rows_carry_every_section_that_wrote_them() -> None:
+    topo = Topology("aws")
+    topo.add_node("Account", "1")
+    with topo.section("a"):
+        topo.add_node("Vpc", "vpc-1")
+        topo.add_edge("CONTAINS", "Account", "1", "Vpc", "vpc-1")
+    with topo.section("b"):
+        topo.add_node("Vpc", "vpc-1")
+        topo.add_edge("CONTAINS", "Account", "1", "Vpc", "vpc-1")
+    assert [n.sections for n in topo.nodes] == [[], ["a", "b"]]
+    assert topo.edges[0].sections == ["a", "b"]
+
+
+def test_a_denied_call_keeps_its_section_and_is_not_incomplete() -> None:
+    topo = Topology("aws")
+    with topo.section("a"):
+        topo.mark_denied("svc:List")
+    topo.mark_denied("svc:List", ["a", "b"])
+    assert topo.missing_actions == ["svc:List"]
+    assert topo.kept_sections == ["a", "b"]
+    assert topo.incomplete == []
+
+
+def test_a_denied_call_outside_a_section_deletes_nothing() -> None:
+    topo = Topology("aws")
+    topo.mark_denied("svc:List")
+    assert topo.incomplete == ["svc:List"]
+
+
 def _stub_writer(monkeypatch) -> list[str]:
     from collector import graph_writer
 

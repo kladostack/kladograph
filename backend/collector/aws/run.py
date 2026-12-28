@@ -49,6 +49,8 @@ class RunReport:
     accounts: dict[str, dict[str, Any]] = field(default_factory=dict)
     missing_owners: dict[str, dict[str, Any]] = field(default_factory=dict)
     finished_at: int = 0
+    # Account -> permissions its scan lacked. The account itself was collected.
+    missing_actions: dict[str, list[str]] = field(default_factory=dict)
     # Critical alert kinds (common.collector_status), in the order found.
     alerts: list[str] = field(default_factory=list)
     # Seconds between timed cycles, 0 for manual; unset for a one-shot run.
@@ -103,8 +105,14 @@ class RunReport:
         for tgw_id, row in other.missing_owners.items():
             for shared in row["sharedInto"]:
                 self.add_missing_owner(tgw_id, row["ownerAccountId"], shared)
+        for account_id, actions in other.missing_actions.items():
+            self.missing_actions.setdefault(account_id, actions)
         for kind in other.alerts:
             self.add_alert(kind)
+
+    def _account_row(self, row: dict[str, Any]) -> dict[str, Any]:
+        actions = self.missing_actions.get(row["accountId"])
+        return {**row, "missingActions": sorted(actions)} if actions else row
 
     def to_dict(self) -> dict[str, Any]:
         body: dict[str, Any] = {
@@ -112,7 +120,7 @@ class RunReport:
             "deployMode": self.deploy_mode,
             "runMode": self.run_mode,
             "finishedAt": self.finished_at,
-            "accounts": sorted(self.accounts.values(), key=lambda r: r["accountId"]),
+            "accounts": [self._account_row(r) for r in sorted(self.accounts.values(), key=lambda r: r["accountId"])],
             "missingOwners": sorted(self.missing_owners.values(), key=lambda r: r["tgwId"]),
             "alerts": [alert(kind) for kind in self.alerts],
         }

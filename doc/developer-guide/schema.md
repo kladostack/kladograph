@@ -47,9 +47,11 @@ Rows are sorted by source label, then relationship, then target label.
 
 ## Properties the API hides
 
-The writer stamps `_owningAccount`, `_lastRun`, and `provider` on every node
-and edge. `_owningAccount` is the account whose scan is allowed to delete
+The writer stamps `_owningAccount`, `_lastRun`, `_sections`, and `provider` on
+every node and edge. `_owningAccount` is the account whose scan is allowed to delete
 that element. `_lastRun` is the id of the scan that last wrote it.
+`_sections` lists the parts of the scan that wrote it, so a denied call keeps
+only its own rows. See [Collector](collector.md#failed-and-denied-calls).
 `provider` is the cloud that collected the element. It is not part of the
 node id.
 

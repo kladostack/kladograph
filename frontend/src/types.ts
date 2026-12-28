@@ -56,6 +56,8 @@ export interface CollectorAccountStatus {
   warn: boolean;
   // The profile's SSO session: one login covers every account in it.
   ssoSession?: string;
+  // IAM actions the scan was refused. The account itself was collected.
+  missingActions?: string[];
 }
 
 export interface CollectorMissingOwner {

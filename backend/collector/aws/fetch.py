@@ -6,9 +6,10 @@ session comes from (a local profile or an assumed role) is ``sessions.py``.
 from __future__ import annotations
 
 import logging
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Iterator
 from urllib.parse import urlsplit
 
 import boto3
@@ -18,6 +19,7 @@ from common import memgraph
 from common.config import get_settings
 from common.topology import Topology
 
+from . import permissions as part
 from . import schema
 from .sample_fields import is_sensitive_name, is_sensitive_value
 
@@ -256,6 +258,32 @@ def _paginate(client, method: str, result_key: str, **kwargs) -> list[dict[str, 
     return response.get(result_key, [])
 
 
+@contextmanager
+def _part(topo: Topology, name: str, region: str = "") -> Iterator[None]:
+    """One part of the scan. Its rows carry its stamp. A denied call ends the
+    part here and keeps its old rows; any other error goes to the caller."""
+    with topo.section(part.section(name, region)):
+        try:
+            yield
+        except Exception as exc:  # noqa: BLE001 - re-raised unless the call was denied
+            action = part.denied_action(exc)
+            if action is None:
+                raise
+            logger.warning("Not allowed to call %s (%s)", action, part.section(name, region))
+            topo.mark_denied(action, part.kept_sections(name, region))
+
+
+def _detail_failed(topo: Topology, exc: Exception, what: str) -> None:
+    """A call for detail failed inside a part that goes on without it."""
+    action = part.denied_action(exc)
+    if action is None:
+        logger.error("%s failed", what, exc_info=exc)
+        topo.mark_incomplete(what)
+        return
+    logger.warning("Not allowed to call %s (%s)", action, what)
+    topo.mark_denied(action)
+
+
 def _record(
     sink: Any,
     resource_type: str,
@@ -306,25 +334,27 @@ def collect(session: AccountSession, regions: list[str], sink: Any = None) -> To
     # CloudFront is global. One client per account; the endpoint region is not
     # a region node on the distribution.
     try:
-        _collect_cloudfront(
-            session.client("cloudfront", GLOBAL_API_REGION),
-            session.account_id,
-            topo,
-            sink,
-        )
-    except Exception:  # noqa: BLE001 - a denied call must not skip the regional scan
+        with _part(topo, part.CLOUDFRONT):
+            _collect_cloudfront(
+                session.client("cloudfront", GLOBAL_API_REGION),
+                session.account_id,
+                topo,
+                sink,
+            )
+    except Exception:  # noqa: BLE001 - a failed call must not skip the regional scan
         logger.exception("Failed to collect CloudFront distributions")
         topo.mark_incomplete("cloudfront")
     try:
-        _collect_waf(
-            session.client("wafv2", GLOBAL_API_REGION),
-            GLOBAL_SAMPLE_REGION,
-            WAF_SCOPE_CLOUDFRONT,
-            session.account_id,
-            topo,
-            sink,
-        )
-    except Exception:  # noqa: BLE001 - a denied call must not skip the regional scan
+        with _part(topo, part.WAF_GLOBAL):
+            _collect_waf(
+                session.client("wafv2", GLOBAL_API_REGION),
+                GLOBAL_SAMPLE_REGION,
+                WAF_SCOPE_CLOUDFRONT,
+                session.account_id,
+                topo,
+                sink,
+            )
+    except Exception:  # noqa: BLE001 - a failed call must not skip the regional scan
         logger.exception("Failed to collect global web ACLs")
         topo.mark_incomplete("waf-global")
 
@@ -338,7 +368,8 @@ def collect(session: AccountSession, regions: list[str], sink: Any = None) -> To
 
     # After the regions, so a protection links only to balancers this scan found.
     try:
-        _collect_shield(session.client("shield", GLOBAL_API_REGION), session.account_id, topo, sink)
+        with _part(topo, part.SHIELD):
+            _collect_shield(session.client("shield", GLOBAL_API_REGION), session.account_id, topo, sink)
     except Exception:  # noqa: BLE001 - Shield is detail; the scan is already complete
         logger.exception("Failed to collect Shield protections")
         topo.mark_incomplete("shield")
@@ -364,49 +395,76 @@ def _collect_region(
 
     topo.add_node("Region", region, name=region)
 
+    # Each part below is on its own: a denied call leaves its result empty, keeps
+    # the old rows it feeds (permissions.KEPT_WITH), and the scan goes on.
     # Describe TGWs and their attachments up front: the route-table collection
     # needs them, and subnets need the attachment ->
     # route-table associations to draw egress links.
-    tgws = _paginate(ec2, "describe_transit_gateways", "TransitGateways")
-    attachments = _paginate(
-        ec2, "describe_transit_gateway_attachments", "TransitGatewayAttachments"
-    )
+    tgws: list[dict[str, Any]] | None = None
+    with _part(topo, part.TGWS, region):
+        tgws = _paginate(ec2, "describe_transit_gateways", "TransitGateways")
+    attachments: list[dict[str, Any]] = []
+    with _part(topo, part.TGW_ATTACHMENTS, region):
+        attachments = _paginate(
+            ec2, "describe_transit_gateway_attachments", "TransitGatewayAttachments"
+        )
 
     # Build the routing index first so subnets can carry their routes.
-    routing = _build_routing_index(ec2, region, sink)
+    routing: RoutingIndex | None = None
+    with _part(topo, part.ROUTE_TABLES, region):
+        routing = _build_routing_index(ec2, region, sink)
     # vpc-id -> the TGW route table its attachment is associated with (egress).
     assoc_by_vpc = _tgw_association_index(attachments)
     # pcx-id -> its two VPC sides, so a subnet's peering routes link to the exact
     # peer VPC that subnet routes to (not every peering the parent VPC has).
-    pcx_index = _vpc_peering_index(ec2, region, sink)
+    pcx_index: dict[str, list[dict[str, Any]]] = {}
+    with _part(topo, part.VPC_PEERINGS, region):
+        pcx_index = _vpc_peering_index(ec2, region, sink)
 
-    _collect_azs(ec2, region, topo, sink)
-    _collect_vpcs(ec2, region, account_id, topo, sink)
-    _collect_subnets(ec2, region, account_id, topo, routing, assoc_by_vpc, pcx_index, sink)
-    _collect_vpc_peerings(topo, pcx_index)
-    owned_tgw_ids, local_tgw_ids = _collect_transit_gateways(
-        tgws, region, account_id, topo, aliases, sink
-    )
-    _collect_transit_gateway_attachments(attachments, topo, account_id, region, sink)
-    _collect_transit_gateway_peerings(
-        ec2, topo, region, aliases, account_id, local_tgw_ids, sink
-    )
-    _collect_internet_gateways(ec2, account_id, topo, region, sink)
-    _collect_nat_gateways(ec2, region, account_id, topo, sink)
-    _collect_vpn_gateways(ec2, account_id, topo, region, sink)
-    _collect_customer_gateways(ec2, account_id, region, aliases, topo, sink)
-    _collect_vpn_connections(ec2, account_id, topo, region, sink)
-    _collect_tgw_route_tables(
-        ec2, owned_tgw_ids, region, account_id, topo, aliases, attachments, sink
-    )
+    with _part(topo, part.ZONES, region):
+        _collect_azs(ec2, region, topo, sink)
+    with _part(topo, part.VPCS, region):
+        _collect_vpcs(ec2, region, account_id, topo, sink)
+    with _part(topo, part.SUBNETS, region):
+        _collect_subnets(ec2, region, account_id, topo, routing, assoc_by_vpc, pcx_index, sink)
+    with _part(topo, part.VPC_PEERINGS, region):
+        _collect_vpc_peerings(topo, pcx_index)
+    owned_tgw_ids: list[str] = []
+    if tgws is not None:
+        with _part(topo, part.TGWS, region):
+            owned_tgw_ids, local_tgw_ids = _collect_transit_gateways(
+                tgws, region, account_id, topo, aliases, sink
+            )
+        # Without the list, a shared-in side would be linked to the owner's copy.
+        with _part(topo, part.TGW_PEERINGS, region):
+            _collect_transit_gateway_peerings(
+                ec2, topo, region, aliases, account_id, local_tgw_ids, sink
+            )
+    with _part(topo, part.TGW_ATTACHMENTS, region):
+        _collect_transit_gateway_attachments(attachments, topo, account_id, region, sink)
+    with _part(topo, part.INTERNET_GATEWAYS, region):
+        _collect_internet_gateways(ec2, account_id, topo, region, sink)
+    with _part(topo, part.NAT_GATEWAYS, region):
+        _collect_nat_gateways(ec2, region, account_id, topo, sink)
+    with _part(topo, part.VPN_GATEWAYS, region):
+        _collect_vpn_gateways(ec2, account_id, topo, region, sink)
+    with _part(topo, part.CUSTOMER_GATEWAYS, region):
+        _collect_customer_gateways(ec2, account_id, region, aliases, topo, sink)
+    with _part(topo, part.VPN_CONNECTIONS, region):
+        _collect_vpn_connections(ec2, account_id, topo, region, sink)
+    with _part(topo, part.TGW_ROUTE_TABLES, region):
+        _collect_tgw_route_tables(
+            ec2, owned_tgw_ids, region, account_id, topo, aliases, attachments, sink
+        )
     # After VPCs, subnets, and zones exist, so a balancer links only to nodes
-    # this scan already proved. A denied call must not skip the writes above.
+    # this scan already proved. A failed call must not skip the writes above.
     try:
-        _collect_load_balancers(session.client("elbv2", region), region, account_id, topo, sink)
-    except Exception:  # noqa: BLE001 - ELBv2 may be unavailable or denied
+        with _part(topo, part.LOAD_BALANCERS, region):
+            _collect_load_balancers(session.client("elbv2", region), region, account_id, topo, sink)
+    except Exception:  # noqa: BLE001 - ELBv2 may be unavailable
         logger.exception("Failed to collect load balancers in %s", region)
         topo.mark_incomplete(f"load balancers {region}")
-    # Regional, like a load balancer. A denied REST call must not skip HTTP APIs.
+    # Regional, like a load balancer. A failed REST call must not skip HTTP APIs.
     _collect_api_gateways(
         session.client("apigateway", region),
         session.client("apigatewayv2", region),
@@ -418,10 +476,11 @@ def _collect_region(
     )
     # After balancers and APIs, so a web ACL links only to objects this scan found.
     try:
-        _collect_waf(
-            session.client("wafv2", region), region, WAF_SCOPE_REGIONAL, account_id, topo, sink
-        )
-    except Exception:  # noqa: BLE001 - WAF may be unavailable or denied
+        with _part(topo, part.WAF, region):
+            _collect_waf(
+                session.client("wafv2", region), region, WAF_SCOPE_REGIONAL, account_id, topo, sink
+            )
+    except Exception:  # noqa: BLE001 - WAF may be unavailable
         logger.exception("Failed to collect web ACLs in %s", region)
         topo.mark_incomplete(f"waf {region}")
 
@@ -499,7 +558,7 @@ def _collect_subnets(
     region: str,
     account_id: str,
     topo: Topology,
-    routing: "RoutingIndex",
+    routing: "RoutingIndex | None",
     assoc_by_vpc: dict[str, str],
     pcx_index: dict[str, list[dict[str, Any]]],
     sink: Any = None,
@@ -512,7 +571,9 @@ def _collect_subnets(
             continue
         az = subnet.get("AvailabilityZone")
 
-        routes = routing.routes_for(subnet_id, vpc_id)
+        # Without the route tables, the routes and the public flag are unknown:
+        # they stay unset, so the write keeps the stored ones.
+        routes = routing.routes_for(subnet_id, vpc_id) if routing else []
         # For the detail list, show a peering route against the peer VPC it reaches
         # (dest CIDR -> vpc-...) rather than the opaque pcx-... id, so the frontend
         # can also resolve and append the peer VPC's name.
@@ -538,8 +599,8 @@ def _collect_subnets(
             name=_tag_name(subnet.get("Tags")),
             cidr=subnet.get("CidrBlock"),
             az=az,
-            public=is_public,
-            routes=route_lines,
+            public=is_public if routing else None,
+            routes=route_lines if routing else None,
             accountId=account_id,
             region=region,
             tags=_tags(subnet.get("Tags")),
@@ -825,9 +886,8 @@ def _collect_transit_gateway_peerings(
         peerings = _paginate(
             ec2, "describe_transit_gateway_peering_attachments", "TransitGatewayPeeringAttachments"
         )
-    except Exception:  # noqa: BLE001 - peering API may be unavailable/denied
-        logger.exception("Failed to collect transit gateway peering attachments")
-        topo.mark_incomplete("transit gateway peerings")
+    except Exception as exc:  # noqa: BLE001 - peering API may be unavailable/denied
+        _detail_failed(topo, exc, f"transit gateway peerings {region}")
         return
 
     def _side_node_id(info: dict[str, Any]) -> str | None:
@@ -1115,12 +1175,12 @@ def _one_or_list(values: list[str]) -> str | list[str] | None:
     return unique
 
 
-def _optional_items(client, method: str, result_key: str, **kwargs) -> list[dict[str, Any]]:
+def _optional_items(topo: Topology, client, method: str, result_key: str, **kwargs) -> list[dict[str, Any]]:
     """Paginated items for one API. A denied or missing call leaves the API stored."""
     try:
         return _paginate(client, method, result_key, **kwargs)
-    except Exception:  # noqa: BLE001 - methods are detail; the API itself still belongs on the map
-        logger.exception("API Gateway %s failed", method)
+    except Exception as exc:  # noqa: BLE001 - methods are detail; the API itself still belongs on the map
+        _detail_failed(topo, exc, f"api gateway {method}")
         return []
 
 
@@ -1274,26 +1334,28 @@ def _collect_api_gateways(
 ) -> None:
     """REST, HTTP, and WebSocket APIs in one region. Not a global service."""
     try:
-        _collect_rest_apis(rest, region, account_id, topo, sink, ec2)
-    except Exception:  # noqa: BLE001 - a denied REST call must not skip HTTP APIs
+        with _part(topo, part.REST_APIS, region):
+            _collect_rest_apis(rest, region, account_id, topo, sink, ec2)
+    except Exception:  # noqa: BLE001 - a failed REST call must not skip HTTP APIs
         logger.exception("Failed to collect REST APIs in %s", region)
         topo.mark_incomplete(f"rest apis {region}")
     try:
-        _collect_http_apis(http, region, account_id, topo, sink)
-    except Exception:  # noqa: BLE001 - a denied HTTP call must not undo REST APIs
+        with _part(topo, part.HTTP_APIS, region):
+            _collect_http_apis(http, region, account_id, topo, sink)
+    except Exception:  # noqa: BLE001 - a failed HTTP call must not undo REST APIs
         logger.exception("Failed to collect HTTP APIs in %s", region)
         topo.mark_incomplete(f"http apis {region}")
 
 
-def _vpc_endpoint_vpcs(ec2, region: str, sink: Any = None) -> dict[str, str]:
+def _vpc_endpoint_vpcs(topo: Topology, ec2, region: str, sink: Any = None) -> dict[str, str]:
     """Interface endpoint id -> its VPC id, for private REST APIs. Never the policy."""
     out: dict[str, str] = {}
     if ec2 is None:
         return out
     try:
         endpoints = _paginate(ec2, "describe_vpc_endpoints", "VpcEndpoints")
-    except Exception:  # noqa: BLE001 - a denied call leaves the APIs without a VPC
-        logger.exception("Failed to describe VPC endpoints in %s", region)
+    except Exception as exc:  # noqa: BLE001 - a denied call leaves the APIs without a VPC
+        _detail_failed(topo, exc, f"vpc endpoints {region}")
         return out
     for endpoint in endpoints:
         endpoint_id = endpoint.get("VpcEndpointId")
@@ -1324,7 +1386,7 @@ def _collect_rest_apis(
     # Described only when a private API needs it.
     endpoint_vpcs: dict[str, str] | None = None
     vpc_links: dict[str, list[str]] = {}
-    for link in _optional_items(client, "get_vpc_links", "items"):
+    for link in _optional_items(topo, client, "get_vpc_links", "items"):
         link_id = link.get("id")
         _record(sink, "ApiGatewayVpcLink", link_id, region, link)
         if link_id:
@@ -1337,8 +1399,8 @@ def _collect_rest_apis(
             continue
         arn = _rest_api_arn(region, api_id)
         # `embed` is what returns each method's integration.
-        resources = _optional_items(client, "get_resources", "items", restApiId=api_id, embed=["methods"])
-        stages = _optional_items(client, "get_stages", "item", restApiId=api_id)
+        resources = _optional_items(topo, client, "get_resources", "items", restApiId=api_id, embed=["methods"])
+        stages = _optional_items(topo, client, "get_stages", "item", restApiId=api_id)
         for resource in resources:
             resource_id = resource.get("id")
             _record(
@@ -1376,7 +1438,7 @@ def _collect_rest_apis(
         _link_integrations(topo, arn, _rest_integrated_lbs(resources, vpc_links, lbs_by_dns))
         if "PRIVATE" in ((api.get("endpointConfiguration") or {}).get("types") or []):
             if endpoint_vpcs is None:
-                endpoint_vpcs = _vpc_endpoint_vpcs(ec2, region, sink)
+                endpoint_vpcs = _vpc_endpoint_vpcs(topo, ec2, region, sink)
             for vpc_id in _private_api_vpcs(api, endpoint_vpcs):
                 vpc_key = _view_key(account_id, vpc_id)
                 if _has_node(topo, "Vpc", vpc_key):
@@ -1394,9 +1456,9 @@ def _collect_http_apis(client, region: str, account_id: str, topo: Topology, sin
             continue
         arn = _http_api_arn(region, api_id)
         protocol = _stored(api.get("ProtocolType")) or "HTTP"
-        routes = _optional_items(client, "get_routes", "Items", ApiId=api_id)
-        stages = _optional_items(client, "get_stages", "Items", ApiId=api_id)
-        integrations = _optional_items(client, "get_integrations", "Items", ApiId=api_id)
+        routes = _optional_items(topo, client, "get_routes", "Items", ApiId=api_id)
+        stages = _optional_items(topo, client, "get_stages", "Items", ApiId=api_id)
+        integrations = _optional_items(topo, client, "get_integrations", "Items", ApiId=api_id)
         for integration in integrations:
             integration_id = integration.get("IntegrationId")
             _record(
@@ -1500,13 +1562,13 @@ def _waf_web_acls(client, scope: str) -> list[dict[str, Any]]:
             return rows
 
 
-def _waf_detail(client, summary: dict[str, Any], scope: str) -> dict[str, Any]:
-    """Rules and capacity, or the summary when the ACL cannot be read."""
+def _waf_detail(topo: Topology, client, summary: dict[str, Any], scope: str) -> dict[str, Any] | None:
+    """Rules and capacity, or None when the ACL cannot be read."""
     try:
         return client.get_web_acl(Name=summary.get("Name"), Scope=scope, Id=summary.get("Id"))["WebACL"]
-    except Exception:  # noqa: BLE001 - the ACL itself still belongs on the map
-        logger.exception("Failed to read web ACL %s", summary.get("Name"))
-        return summary
+    except Exception as exc:  # noqa: BLE001 - the ACL itself still belongs on the map
+        _detail_failed(topo, exc, "web ACL detail")
+        return None
 
 
 def _waf_target(resource_type: str, resource_arn: str) -> tuple[str, str]:
@@ -1522,8 +1584,8 @@ def _collect_waf_resources(
     for resource_type in _WAF_RESOURCE_TYPES:
         try:
             found = client.list_resources_for_web_acl(WebACLArn=arn, ResourceType=resource_type)
-        except Exception:  # noqa: BLE001 - one type failing must not hide the other
-            logger.exception("Failed to list %s resources of web ACL %s", resource_type, arn)
+        except Exception as exc:  # noqa: BLE001 - one type failing must not hide the other
+            _detail_failed(topo, exc, f"web ACL resources {region}")
             continue
         resource_arns = found.get("ResourceArns") or []
         _record(
@@ -1550,7 +1612,8 @@ def _collect_waf(
     """
     regional = scope == WAF_SCOPE_REGIONAL
     for summary in _waf_web_acls(client, scope):
-        acl = _waf_detail(client, summary, scope)
+        detail = _waf_detail(topo, client, summary, scope)
+        acl = detail or summary
         acl_id = _stored(acl.get("Id"))
         arn = _stored(acl.get("ARN"))
         _record(sink, "WafWebAcl", acl_id, region, _with_parent(acl, "Scope", scope))
@@ -1569,7 +1632,7 @@ def _collect_waf(
             description=_stored(acl.get("Description")),
             managedByFirewallManager=_stored(acl.get("ManagedByFirewallManager")),
             labelNamespace=_stored(acl.get("LabelNamespace")),
-            ruleCount=len(rules or []),
+            ruleCount=len(rules or []) if detail else None,
             rules=rules,
             accountId=account_id,
             region=region if regional else None,
@@ -1926,7 +1989,7 @@ def _collect_tgw_route_tables(
                 Filters=[{"Name": "transit-gateway-id", "Values": [tgw_id]}],
             )
         except Exception as exc:  # noqa: BLE001 - route tables are best-effort
-            logger.debug("Could not read TGW route tables for %s: %s", tgw_id, exc)
+            _detail_failed(topo, exc, f"transit gateway route tables {region}")
             continue
         if not rtbs:
             continue
@@ -1953,7 +2016,7 @@ def _collect_tgw_route_tables(
                     ec2, rtb_id, region, sink
                 )
             except Exception as exc:  # noqa: BLE001 - reachable CIDRs are best-effort
-                logger.debug("Could not search TGW routes for %s: %s", rtb_id, exc)
+                _detail_failed(topo, exc, f"transit gateway routes {region}")
                 rtb_routes[rtb_id] = []
                 rtb_route_vpcs[rtb_id] = set()
 
@@ -2039,7 +2102,7 @@ def _collect_tgw_route_tables(
                     TransitGatewayRouteTableId=rtb_id,
                 )
             except Exception as exc:  # noqa: BLE001 - propagations are best-effort
-                logger.debug("Could not read propagations for %s: %s", rtb_id, exc)
+                _detail_failed(topo, exc, f"transit gateway propagations {region}")
                 continue
             for prop in props:
                 prop_key = prop.get("TransitGatewayAttachmentId") or prop.get("ResourceId")
