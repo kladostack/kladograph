@@ -65,6 +65,8 @@ ASN are in the hover card and the detail window.
 | `src/components/TagAccountsModal.tsx` | The window that tags the accounts of the new-account reminder. |
 | `src/components/InfoPanel.tsx` | The detail window for the selection. |
 | `src/components/magnifier.ts`, `src/components/MagnifierTile.tsx` | The Magnifier. It holds its tile and the lens, a picture with no pointer events, so the map keeps its hover and clicks. The lens repaints the board layer's scene and object text at its own zoom and scales Cytoscape's canvases between them. |
+| `src/components/SecurityGroupsWindow.tsx`, `src/components/SecurityChain.tsx` | The security groups window, and the group between its ingress and egress. |
+| `src/components/NetworkAclWindow.tsx` | The network ACL window. |
 | `src/providers/aws/layerText.ts` | Which object names the board layer draws, and where. It covers overview rows, account view name plates, and subnet ranges. |
 | `src/components/escapeStack.ts`, `src/components/useEscapeLayer.ts` | The Escape stack. Every panel, window, and modal that Escape steps back registers here, and Escape goes to the one opened or used last. |
 | `src/index.css` | App chrome and the explorer `x-*` and `ipam-*` classes. |
@@ -105,6 +107,8 @@ AWS is the only provider you can select. The colours for this view are in
 | Icons | `providers/aws/icons.ts` |
 | Overview decoration and its hit tests | `providers/aws/boardScene.ts` |
 | Drawing the decoration, the overview row names, and the open and close motion | `providers/aws/boardLayer.ts` |
+| The security objects beside an open VPC, and which selection shows them | `providers/aws/securityObjects.ts`, `providers/aws/securityIcons.ts` |
+| What the security windows show | `providers/aws/securityGroups.ts`, `providers/aws/networkAcl.ts` |
 | Which core-table cards open together, and their colours | `providers/aws/coreCards.ts` |
 | The account search | `components/TgwSearch.tsx` |
 

@@ -1,10 +1,12 @@
 import type { ElementDefinition } from "cytoscape";
 import type { Graph, GraphEdge, GraphNode } from "../../types";
+import { buildNetworkAcls } from "./networkAcl";
 
 // Backend labels that are never rendered as their own nodes. Account/backend AZ
 // are folded away; per-VPC AZ boxes are synthesized below. Transit gateway
 // attachments become direct TGW->VPC/VPN edges.
-const HIDDEN_LABELS = new Set(["Account", "AvailabilityZone", "TransitGatewayAttachment"]);
+// A network ACL is an object of its subnets, drawn by securityObjects.ts.
+const HIDDEN_LABELS = new Set(["Account", "AvailabilityZone", "TransitGatewayAttachment", "NetworkAcl"]);
 
 // Ingress tiers that can sit under Shield, with the tier title the panel shows.
 const SHIELD_TIERS: Record<string, string> = { LoadBalancer: "Load Balancers", CloudFront: "CloudFront" };
@@ -554,6 +556,11 @@ export function toElements(graph: Graph): ElementDefinition[] {
     return parent && parent !== n.id ? parent : undefined;
   };
 
+  // Which ACL each subnet uses, and the VPCs that keep room for the object.
+  const acls = buildNetworkAcls(graph);
+  const aclVpcs = new Set([...acls.keys()].map((id) => subnetToVpc.get(id)));
+  const groupCount = (n: GraphNode) => Number(n.properties["securityGroupCount"] ?? 0);
+
   const elements: ElementDefinition[] = [];
   const azBoxes = new Map<string, { vpcId: string; az: string }>();
   const registerAzBox = (vpcId: string, az: string) => {
@@ -605,6 +612,8 @@ export function toElements(graph: Graph): ElementDefinition[] {
             return typeof id === "string" ? accountName.get(id) ?? id : undefined;
           })(),
           region,
+          ...((aclVpcs.has(node.id) || groupCount(node) > 0) && { hasSecurityObjects: true }),
+          ...(groupCount(node) > 0 && { securityGroupCount: groupCount(node) }),
           node: augmented,
         },
         classes: "Vpc",
@@ -635,6 +644,8 @@ export function toElements(graph: Graph): ElementDefinition[] {
           displayLabel: (node.properties["cidr"] as string) ?? nameOrId(node),
           parent,
           isPublic,
+          ...(acls.has(node.id) && { networkAcl: acls.get(node.id) }),
+          ...(groupCount(node) > 0 && { securityGroupCount: groupCount(node) }),
           node: subnetNode,
         },
         classes: `Subnet ${isPublic ? "public" : "private"}`,

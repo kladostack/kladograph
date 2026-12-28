@@ -33,6 +33,8 @@ tier titles, and the AWS Shield object.
 | `drawn/waf.svg` | Web ACLs |
 | `drawn/shield.svg` | AWS Shield |
 | `drawn/route-table.svg` | Route tables |
+| `drawn/security-group.svg` | Security groups in the legend |
+| `drawn/network-acl.svg` | Network ACL in the legend |
 
 `region-pin.svg` is drawn for this project too.
 

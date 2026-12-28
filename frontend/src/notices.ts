@@ -1,4 +1,4 @@
-import { retryText, type AlertView, type CollectorLoginGroup, type CollectorProblems } from "./collectorStatus";
+import { retryText, type AlertView, type CollectorLoginGroup, type CollectorPermissionGroup, type CollectorProblems } from "./collectorStatus";
 import type { CollectorAccountStatus, CollectorMissingOwner, CollectorPendingLogin } from "./types";
 
 // Everything the toolbar's Notices button counts. An error stops the map from
@@ -18,6 +18,7 @@ export type NoticeDetail =
   | { kind: "logins"; group: CollectorLoginGroup }
   | { kind: "account"; account: CollectorAccountStatus }
   | { kind: "owner"; owner: CollectorMissingOwner }
+  | { kind: "permissions"; group: CollectorPermissionGroup }
   | { kind: "accounts"; accounts: CollectorAccountStatus[] }
   | { kind: "untagged"; accounts: UntaggedAccount[] };
 
@@ -165,6 +166,21 @@ export function buildNotices(
       title: "Shared Transit Gateway without its owner",
       note: "Only the owner account can read its route tables, so routes through it are missing.",
       detail: { kind: "owner", owner: m },
+      at,
+    });
+  }
+  for (const g of problems.permissions) {
+    const one = g.accounts.length === 1;
+    const single = g.actions.length === 1;
+    notices.push({
+      id: `permission:${g.actions.join(",")}:${g.accounts.map((a) => a.accountId).join(",")}`,
+      level: "warning",
+      title: single ? "Missing permission" : "Missing permissions",
+      note:
+        `The collector's role in ${one ? "this account" : "these accounts"} lacks the ${single ? "permission" : "permissions"} below. ` +
+        `What ${single ? "it reads" : "they read"} is missing from the map or out of date. ` +
+        `Add ${single ? "it" : "them"} to the role. ${retryText(problems.intervalSeconds)}`,
+      detail: { kind: "permissions", group: g },
       at,
     });
   }

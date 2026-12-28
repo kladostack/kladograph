@@ -254,7 +254,8 @@ def test_graph_queries_exclude_filter_categories(monkeypatch) -> None:
     get_graph(provider="aws")
     expand("vpc-1", provider="aws")
     assert "NOT n:_FilterCategory" in queries[0]
-    assert "NOT m:_FilterCategory" in queries[2]
+    neighbours = next(q for q in queries if "(n)-[r]-(m)" in q)
+    assert "NOT m:_FilterCategory" in neighbours
 
 
 def test_bootstrap_creates_the_filter_constraint(monkeypatch) -> None:

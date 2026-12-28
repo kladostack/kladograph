@@ -7,6 +7,9 @@ touched by the current run are removed. This lets an operator collect accounts
 one at a time (owner first, then each sharing account) without a later run wiping
 data another account is responsible for. Shared containers (Region/AZ) are never
 account-pruned since several accounts contribute to them.
+
+Each row also carries ``_sections``, the parts of the scan that wrote it. When a
+call was denied, the sections it feeds keep their rows and the rest is pruned.
 """
 from __future__ import annotations
 
@@ -24,6 +27,18 @@ logger = logging.getLogger(__name__)
 # Shared containers written by every account in a region; excluded from
 # account-scoped pruning so one account's run never deletes another's.
 _SHARED_LABELS = ("Region", "AvailabilityZone")
+
+
+def _set_sections(var: str) -> str:
+    """Restamp a row with the sections of this run.
+
+    Two kinds of older stamps stay: a section this run could not read, and any
+    section on a row that belongs to another account, whose own scan resets it.
+    """
+    return (
+        f"{var}._sections = row.sections + [s IN coalesce({var}._sections, []) "
+        "WHERE NOT s IN row.sections AND (s IN $kept OR row.owner <> $account)]"
+    )
 
 
 def write(topo: Topology, account_id: str, *, prune: bool = True) -> None:
@@ -46,7 +61,13 @@ def write(topo: Topology, account_id: str, *, prune: bool = True) -> None:
         )
         prune = False
     if prune:
-        _prune(run_id, account_id, topo.provider)
+        if topo.kept_sections:
+            logger.warning(
+                "Account %s: keeping the existing rows of %s, which a denied call could not read",
+                account_id,
+                ", ".join(topo.kept_sections),
+            )
+        _prune(run_id, account_id, topo.provider, topo.kept_sections)
     else:
         logger.info("Leaving existing rows in place (account %s)", account_id)
     # A reservation is only valid while no collected range touches it.
@@ -73,6 +94,7 @@ def _write_nodes(topo: Topology, run_id: str, account_id: str) -> None:
                 "id": node.id,
                 "props": node.properties,
                 "owner": node.owning_account or account_id,
+                "sections": node.sections,
             }
         )
 
@@ -82,9 +104,11 @@ def _write_nodes(topo: Topology, run_id: str, account_id: str) -> None:
             f"UNWIND $rows AS row "
             f"MERGE (n:{label} {{{id_key}: row.id}}) "
             f"SET n += row.props, n._lastRun = $run_id, n._owningAccount = row.owner, "
-            f"n.provider = $provider"
+            f"n.provider = $provider, {_set_sections('n')}"
         )
-        memgraph.run_write(query, rows=rows, run_id=run_id, provider=topo.provider)
+        memgraph.run_write(
+            query, rows=rows, run_id=run_id, provider=topo.provider, account=account_id, kept=topo.kept_sections
+        )
         logger.debug("Upserted %d %s nodes", len(rows), label)
 
 
@@ -98,6 +122,7 @@ def _write_edges(topo: Topology, run_id: str, account_id: str) -> None:
                 "to_id": edge.to_id,
                 "props": edge.properties,
                 "owner": edge.owning_account or account_id,
+                "sections": edge.sections,
             }
         )
 
@@ -110,32 +135,44 @@ def _write_edges(topo: Topology, run_id: str, account_id: str) -> None:
             f"MATCH (b:{to_label} {{{to_key}: row.to_id}}) "
             f"MERGE (a)-[r:{rel_type}]->(b) "
             f"SET r += row.props, r._lastRun = $run_id, r._owningAccount = row.owner, "
-            f"r.provider = $provider"
+            f"r.provider = $provider, {_set_sections('r')}"
         )
-        memgraph.run_write(query, rows=rows, run_id=run_id, provider=topo.provider)
+        memgraph.run_write(
+            query, rows=rows, run_id=run_id, provider=topo.provider, account=account_id, kept=topo.kept_sections
+        )
         logger.debug("Upserted %d %s edges", len(rows), rel_type)
 
 
-def _prune(run_id: str, account_id: str, provider: str) -> None:
+def _not_kept(var: str) -> str:
+    # A row from before sections existed could belong to any of them.
+    return (
+        f"(size($kept) = 0 OR ({var}._sections IS NOT NULL "
+        f"AND NOT any(s IN {var}._sections WHERE s IN $kept)))"
+    )
+
+
+def _prune(run_id: str, account_id: str, provider: str, kept: list[str]) -> None:
     # Only remove this account's own stale elements for this provider. A row
     # written before `provider` existed has no value; this scan still owns it.
     # Edges are pruned first so a deleted node is not left with dangling references.
     memgraph.run_write(
         "MATCH ()-[r]->() WHERE r._owningAccount = $account AND "
         "(r.provider IS NULL OR r.provider = $provider) AND "
-        "(r._lastRun IS NULL OR r._lastRun <> $run_id) DELETE r",
+        f"(r._lastRun IS NULL OR r._lastRun <> $run_id) AND {_not_kept('r')} DELETE r",
         run_id=run_id,
         account=account_id,
         provider=provider,
+        kept=kept,
     )
     shared = " OR ".join(f"n:{label}" for label in _SHARED_LABELS)
     memgraph.run_write(
         f"MATCH (n) WHERE NOT n:_Meta AND NOT ({shared}) AND n._owningAccount = $account "
         "AND (n.provider IS NULL OR n.provider = $provider) "
-        "AND (n._lastRun IS NULL OR n._lastRun <> $run_id) DETACH DELETE n",
+        f"AND (n._lastRun IS NULL OR n._lastRun <> $run_id) AND {_not_kept('n')} DETACH DELETE n",
         run_id=run_id,
         account=account_id,
         provider=provider,
+        kept=kept,
     )
 
 

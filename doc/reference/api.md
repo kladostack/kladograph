@@ -21,6 +21,7 @@ nothing.
 |---|---|
 | `GET /health` | `{ "status": "ok" }` |
 | `GET /graph?provider=` | The graph for that provider, except the hidden `_Meta` node. A node or edge with no `provider` yet is included. |
+| `GET /aws/security-groups?vpc=` | The security groups of one VPC, as described in [Security groups](#security-groups). `404` if the VPC is not in the graph, and `422` without `vpc`. |
 | `GET /expand/{id}?provider=` | One node and the nodes one hop away, in the same provider scope and JSON shape. `404` if the id matches nothing in that scope. An existing node with no neighbors returns empty `nodes` and `edges`. |
 | `GET /stream` | Server-sent events. `update` carries `_Meta.updatedAt` of the topology, in epoch milliseconds. `filters` carries the custom filters' own version. `ipam` carries the IP pools' own version. `collector` carries the collector status's own version. |
 | `GET /filters?provider=` | The custom filter categories for that provider, the default category first, then by name. The first call per provider makes sure the default category exists. |
@@ -32,7 +33,7 @@ nothing.
 | `GET /ipam/reservations?provider=` | The reserved blocks for that provider, by CIDR. Each is `{id, cidr, purpose, accountId, vpcId, note, createdAt}`. |
 | `PUT /settings/ipam/reservations/{id}?provider=` | Creates or replaces one reservation. It is IPv4 only, stored with host bits cleared. `purpose` is `account`, `vpc`, `vpc-extend`, or `subnet`. `409` if the block overlaps a collected range or another reservation. `422` on invalid input. |
 | `DELETE /settings/ipam/reservations/{id}?provider=` | `204`, or `404` if no such reservation exists in that provider scope. |
-| `GET /collector/status?provider=` | What the last collection cycle could not do, as `{provider, updatedAt, deployMode, runMode, accounts: [{accountId, state, hint, source, warn, ssoSession?}], missingOwners: [{tgwId, ownerAccountId, sharedInto}], pendingLogins?: [{ssoSession, url, userCode, expiresAt}], alerts: [{kind, level}], finishedAt?, intervalSeconds?, cycle?: {startedAt, accounts, done, longRun}, schedule: {mode, intervalSeconds}, requestedAt}`. `schedule.mode` is `auto` or `manual`, the schedule in force. `requestedAt` is the time of the last **Collect now** in epoch milliseconds, or `null`. `pendingLogins` lists the sign-ins the collector is waiting for right now. `alerts` lists critical problems and notes, and `level` is `critical` or `info`. When the database cannot be read, the answer is still `200`, with empty lists and one database alert. The lists are empty before the first cycle. See [Collector](../developer-guide/collector.md#collector-status). |
+| `GET /collector/status?provider=` | What the last collection cycle could not do, as `{provider, updatedAt, deployMode, runMode, accounts: [{accountId, state, hint, source, warn, ssoSession?, missingActions?}], missingOwners: [{tgwId, ownerAccountId, sharedInto}], pendingLogins?: [{ssoSession, url, userCode, expiresAt}], alerts: [{kind, level}], finishedAt?, intervalSeconds?, cycle?: {startedAt, accounts, done, longRun}, schedule: {mode, intervalSeconds}, requestedAt}`. `schedule.mode` is `auto` or `manual`, the schedule in force. `requestedAt` is the time of the last **Collect now** in epoch milliseconds, or `null`. `missingActions` lists the permissions an account's role lacks, when the account was collected without them. `pendingLogins` lists the sign-ins the collector is waiting for right now. `alerts` lists critical problems and notes, and `level` is `critical` or `info`. When the database cannot be read, the answer is still `200`, with empty lists and one database alert. The lists are empty before the first cycle. See [Collector](../developer-guide/collector.md#collector-status). |
 | `PUT /settings/collector/schedule?provider=` | Body `{mode}`, `auto` or `manual`. Switches the collector between its interval and **Collect now** only. Returns `{mode, intervalSeconds}`. `422` for `auto` when the install's interval is `0`. |
 | `POST /settings/collector/run?provider=` | Asks for a collection now, and returns `{requestedAt}`. The collector starts within a few seconds. A running cycle stops before its next account and starts over. |
 | `GET /settings/access` | `{ "write": true }`. A probe for the settings window. A viewer that an access layer turns away gets its `401` or `403` here, and the window opens read only. |
@@ -152,3 +153,61 @@ origin listed.
 
 `provider` defaults to `aws` when the query omits it. Rows the AWS collector
 wrote are stamped with `provider` set to `aws`.
+
+### Security groups
+
+There can be thousands of security groups, so `/graph` leaves them and their
+prefix lists out. A VPC or a Subnet that has some carries their number in
+`securityGroupCount`. The map loads the groups of one VPC when someone opens
+their window. Pass the VPC's `id` from `/graph`:
+
+```bash
+curl 'http://localhost:8000/aws/security-groups?vpc=111111111111::vpc-0123456789abcdef0'
+```
+
+```json
+{
+  "vpc": "111111111111::vpc-0123456789abcdef0",
+  "groups": [
+    {
+      "nodeId": "111111111111::sg-0123456789abcdef0",
+      "groupId": "sg-0123456789abcdef0",
+      "name": "app",
+      "description": "Application servers",
+      "accountId": "111111111111",
+      "region": "eu-central-1",
+      "inVpc": true,
+      "openToInternet": false,
+      "ingress": [
+        { "protocol": "tcp", "fromPort": 443, "toPort": 443, "cidr": "10.0.0.0/16", "description": "Inside the VPC" }
+      ],
+      "egress": [{ "protocol": "-1", "cidr": "0.0.0.0/0" }],
+      "subnets": [
+        {
+          "id": "111111111111::subnet-0123456789abcdef0",
+          "users": [{ "id": "eni-0123456789abcdef0", "kind": "Lambda", "name": "orders" }]
+        }
+      ],
+      "loadBalancers": []
+    }
+  ],
+  "prefixLists": [],
+  "links": [],
+  "references": {}
+}
+```
+
+| Field | Holds |
+|---|---|
+| `groups` | The VPC's groups, and every group one rule away from them. `inVpc` tells the two apart |
+| `ingress`, `egress` | One entry per rule. Each names one source or target, which is a `cidr`, a `prefixListId`, or a `groupId` with its `groupNodeId` and `groupAccountId` |
+| `openToInternet` | An inbound rule allows every address, directly or through a prefix list |
+| `subnets` | The Subnets with a network interface in the group, and what each interface belongs to. `name` is left out when AWS does not name the resource, and `id` is always the interface id |
+| `loadBalancers` | The Load Balancers that use the group, each with `id` and `name` |
+| `prefixLists` | The lists the rules name. `ranges` holds the first 1,000 ranges, and `entryCount` is the number in the whole list |
+| `links` | The rules between two groups, as `source`, `target`, and the traffic in `ingress` and `egress` |
+| `references` | What each group named by a rule is. `state` is `found`, `missing` when its account is collected without it, or `not-collected` when its account is not collected |
+
+`groups` is empty when the VPC has none, or when the collector does not collect
+security groups. See
+[Network ACLs and security groups](../user-guide/security-rules.md).

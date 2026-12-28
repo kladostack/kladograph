@@ -216,6 +216,25 @@ none of it, neither objects nor route lits.
 - ApiPrivate is a private API gateway. ApiPublic is an edge-optimized,
   regional, or HTTP API gateway.
 
+## Security objects
+
+A selected subnet shows its security groups and its network ACL beside the open
+VPC, and a selected VPC shows its security groups. The rule is
+`DetailViewSecurityObjectRule`, and the placement is on
+[layout/aws.md](../layout/aws.md#security-objects).
+
+| Under the pointer | Lights |
+|---|---|
+| Network ACL | Every subnet that uses it, in the protected route's sheath and glow. The subnets keep their own colours |
+| Security groups | Nothing on the map |
+
+Neither object changes what the selection lights, and a click keeps it.
+
+In the security groups window, a hover on a box or on a rule row lights both, with
+the line between the box and the group. The ingress side takes the ingress
+traffic colour, and the egress side the egress one. A row that names an address
+range can light several boxes, because it can reach several groups.
+
 ## Detailed view ingress protection
 
 `DetailViewIngressProtection`. A protector lights, with its route lit,

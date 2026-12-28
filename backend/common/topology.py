@@ -5,8 +5,9 @@ this module names a cloud.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Iterable, Iterator
 
 
 @dataclass
@@ -19,6 +20,8 @@ class Node:
     # for another account carry that account here so it, not the scanning
     # account, owns them.
     owning_account: str | None = None
+    # The parts of the scan that wrote this row (Topology.section).
+    sections: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -30,6 +33,7 @@ class Edge:
     to_id: str
     properties: dict[str, Any] = field(default_factory=dict)
     owning_account: str | None = None
+    sections: list[str] = field(default_factory=list)
 
 
 class Topology:
@@ -44,6 +48,35 @@ class Topology:
         # Parts of the scan that failed. The writer does not prune an
         # incomplete topology: a failed call must not delete what it missed.
         self.incomplete: list[str] = []
+        # Permissions the scan lacks, and the sections that miss rows because
+        # of them. The writer prunes every other section.
+        self.missing_actions: list[str] = []
+        self.kept_sections: list[str] = []
+        self._section: str | None = None
+
+    @contextmanager
+    def section(self, name: str) -> Iterator[None]:
+        """Stamp every row added inside with ``name``."""
+        outer, self._section = self._section, name
+        try:
+            yield
+        finally:
+            self._section = outer
+
+    def mark_denied(self, action: str, sections: Iterable[str] = ()) -> None:
+        """A call was refused. Keep the old rows of ``sections``, or of the
+        current section when none is given."""
+        if action not in self.missing_actions:
+            self.missing_actions.append(action)
+        names = list(sections) or ([self._section] if self._section else [])
+        if not names:
+            # Nothing says which rows are missing, so none can be deleted.
+            self.mark_incomplete(action)
+        self.kept_sections.extend(s for s in names if s not in self.kept_sections)
+
+    def _stamp(self, sections: list[str]) -> None:
+        if self._section and self._section not in sections:
+            sections.append(self._section)
 
     def mark_incomplete(self, part: str) -> None:
         if part not in self.incomplete:
@@ -62,9 +95,10 @@ class Topology:
             if owning_account is not None:
                 node.owning_account = owning_account
         else:
-            self._nodes[key] = Node(
+            node = self._nodes[key] = Node(
                 label=label, id=node_id, properties=clean, owning_account=owning_account
             )
+        self._stamp(node.sections)
 
     def add_edge(
         self,
@@ -81,7 +115,8 @@ class Topology:
             return
         clean = {k: v for k, v in properties.items() if v is not None}
         key = (rel_type, from_label, from_id, to_label, to_id, tuple(sorted(clean.items())))
-        self._edges[key] = Edge(
+        previous = self._edges.get(key)
+        edge = self._edges[key] = Edge(
             type=rel_type,
             from_label=from_label,
             from_id=from_id,
@@ -89,7 +124,9 @@ class Topology:
             to_id=to_id,
             properties=clean,
             owning_account=owning_account,
+            sections=previous.sections if previous else [],
         )
+        self._stamp(edge.sections)
 
     @property
     def nodes(self) -> list[Node]:

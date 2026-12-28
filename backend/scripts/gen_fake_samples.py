@@ -19,6 +19,7 @@ VPCs are /24, subnets /27, all inside 172.16.0.0/16 (EU), 172.17.0.0/16 (US) and
 from __future__ import annotations
 
 import argparse
+import hashlib
 import ipaddress
 import json
 import random
@@ -543,6 +544,314 @@ class Builder:
         datas = vpc.tier("data")
         if datas:
             table(f"{prefix}-logging", datas, common())
+
+    def emit_network_acls(self) -> None:
+        """One default ACL per VPC. Some VPCs also have custom ones, by role."""
+        for acct in self.accounts:
+            for vpc in acct.vpcs:
+                self._vpc_network_acls(vpc)
+
+    def _vpc_network_acls(self, vpc: Vpc) -> None:
+        def entry(number: int, action: str, egress: bool, protocol: str, cidr: str, **more: Any) -> dict[str, Any]:
+            source = {"Ipv6CidrBlock": cidr} if ":" in cidr else {"CidrBlock": cidr}
+            return {"RuleNumber": number, "RuleAction": action, "Egress": egress, "Protocol": protocol, **source, **more}
+
+        def ports(first: int, last: int | None = None) -> dict[str, Any]:
+            return {"PortRange": {"From": first, "To": last or first}}
+
+        def icmp(kind: int, code: int) -> dict[str, Any]:
+            return {"IcmpTypeCode": {"Type": kind, "Code": code}}
+
+        def last(ipv6: bool) -> list[dict[str, Any]]:
+            return [entry(number, "deny", egress, "-1", cidr) for egress in (True, False)
+                    for number, cidr in ((32767, "0.0.0.0/0"), (32768, "::/0")) if ipv6 or number == 32767]
+
+        anywhere, ephemeral = "0.0.0.0/0", ports(1024, 65535)
+        rules: dict[str, list[dict[str, Any]]] = {
+            # Two denied ranges are read before the rule that allows everyone.
+            "public": [
+                entry(50, "deny", False, "-1", "198.51.100.0/24"),
+                entry(60, "deny", False, "6", "203.0.113.128/25", **ports(443)),
+                entry(100, "allow", False, "6", anywhere, **ports(80)),
+                entry(110, "allow", False, "6", anywhere, **ports(443)),
+                entry(111, "allow", False, "6", "::/0", **ports(443)),
+                entry(120, "allow", False, "1", anywhere, **icmp(8, -1)),
+                entry(121, "allow", False, "58", "::/0", **icmp(-1, -1)),
+                entry(130, "allow", False, "17", SUPERNET, **ports(53)),
+                entry(140, "allow", False, "6", anywhere, **ephemeral),
+                entry(100, "allow", True, "-1", anywhere),
+                entry(101, "allow", True, "-1", "::/0"),
+                *last(ipv6=True),
+            ],
+            "data": [
+                entry(90, "deny", False, "6", str(ipaddress.ip_network(vpc.cidr).supernet(new_prefix=20)), **ports(22)),
+                entry(100, "allow", False, "6", vpc.cidr, **ports(5432)),
+                entry(110, "allow", False, "6", vpc.cidr, **ports(6379, 6380)),
+                entry(120, "allow", False, "1", SUPERNET, **icmp(3, 4)),
+                entry(100, "allow", True, "6", vpc.cidr, **ephemeral),
+                *last(ipv6=False),
+            ],
+            "shared": [
+                entry(100, "allow", False, "-1", SUPERNET),
+                entry(200, "allow", False, "6", anywhere, **ephemeral),
+                entry(210, "allow", False, "17", anywhere, **ephemeral),
+                entry(100, "allow", True, "-1", anywhere),
+                *last(ipv6=False),
+            ],
+        }
+        # Role -> ACL -> the subnet tiers that use it. Other subnets use the default.
+        custom = {
+            "app": {"public": ("public",), "data": ("data",)},
+            "edge": {"public": ("public",)},
+            "srv": {"shared": ("public", "private", "data")},
+        }.get(vpc.role, {})
+        tier_acl = {tier: name for name, tiers in custom.items() for tier in tiers}
+        prefix = vpc.name.removesuffix("-vpc")
+
+        def emit(name: str | None, entries: list[dict[str, Any]]) -> None:
+            acl = self.g.aws_id("acl")
+            vpc.account.add("NetworkAcl", acl, vpc.region, {
+                "Associations": [
+                    {"NetworkAclAssociationId": self.g.aws_id("aclassoc"), "NetworkAclId": acl, "SubnetId": s.id}
+                    for s in vpc.subnets if tier_acl.get(s.tier) == name
+                ],
+                "Entries": entries, "IsDefault": name is None, "NetworkAclId": acl, "VpcId": vpc.id,
+                "OwnerId": vpc.account.id, "Tags": tags(Name=f"{prefix}-{name}-acl") if name else [],
+            })
+
+        emit(None, [entry(100, "allow", True, "-1", anywhere), entry(100, "allow", False, "-1", anywhere),
+                    *last(ipv6=False)])
+        for name in custom:
+            emit(name, rules[name])
+
+    # -- security groups ---------------------------------------------------
+    def emit_security_groups(self) -> None:
+        """Groups, interfaces, and prefix lists. One VPC has several hundred groups."""
+        # A hub's group that many other accounts name, as a shared scanner's.
+        scanner: dict[str, tuple[str, str]] = {}
+        big = next(v for a in self.accounts if a.env == "prod" and a.code for v in a.vpcs if v.role != "app")
+        # Hubs first: the others name their group.
+        for acct in sorted(self.accounts, key=lambda a: bool(a.code)):
+            lists: dict[str, dict[str, str]] = {}
+            for vpc in acct.vpcs:
+                if vpc.region not in lists:
+                    lists[vpc.region] = self._prefix_lists(acct, vpc.region)
+                groups = self._vpc_security_groups(vpc, lists[vpc.region], scanner.get(vpc.region), 340 if vpc is big else 0)
+                if not acct.code and "shared-srv" in vpc.role:
+                    scanner[vpc.region] = (acct.id, groups["scanner"])
+
+    def _prefix_lists(self, acct: Account, region: str) -> dict[str, str]:
+        """Name -> id of one region's lists: AWS-managed, customer-managed, and shared in."""
+        def cidrs(count: int, block: str, prefix: int) -> list[str]:
+            nets = ipaddress.ip_network(block).subnets(new_prefix=prefix)
+            return [str(net) for net, _ in zip(nets, range(count))]
+
+        specs = {
+            "s3": (f"com.amazonaws.{region}.s3", "AWS", [(c, None) for c in cidrs(4, "192.0.2.0/24", 27)]),
+            "cloudfront": ("com.amazonaws.global.cloudfront.origin-facing", "AWS",
+                           [(c, None) for c in cidrs(45, "192.0.2.0/24", 30)]),
+            "offices": ("example-office-ranges", acct.id,
+                        [("203.0.113.0/28", "London office"), ("203.0.113.16/28", "Berlin office"),
+                         ("198.51.100.40/32", "VPN exit"), ("10.200.0.0/16", "Internal office network")]),
+            # Over the 1,000 ranges that are stored.
+            "partners": ("example-partner-ranges", "111111111111",
+                         [(c, f"Partner site {i}") for i, c in enumerate(cidrs(1200, "10.96.0.0/11", 24), 1)]),
+            "legacy": ("example-legacy-access", acct.id,
+                       [("10.0.0.0/8", "Internal"), ("0.0.0.0/0", "Temporary, remove later")]),
+        }
+        ids: dict[str, str] = {}
+        for key, (name, owner, entries) in specs.items():
+            ids[key] = pl = self.g.aws_id("pl")
+            acct.add("PrefixList", pl, region, {
+                "PrefixListId": pl, "AddressFamily": "IPv4", "State": "create-complete", "PrefixListName": name,
+                "MaxEntries": len(entries), "OwnerId": owner, "Tags": []})
+            acct.add("PrefixListEntries", pl, region, {
+                "PrefixListId": pl,
+                "Entries": [{"Cidr": c, **({"Description": d} if d else {})} for c, d in entries]})
+        return ids
+
+    def _vpc_security_groups(self, vpc: Vpc, lists: dict[str, str], scanner: tuple[str, str] | None,
+                             extra: int) -> dict[str, str]:
+        acct, anywhere = vpc.account, "0.0.0.0/0"
+        prefix = vpc.name.removesuffix("-vpc")
+        balancers = [item for rtype, _id, _region, item in acct.items
+                     if rtype == "LoadBalancer" and item["VpcId"] == vpc.id and item.get("SecurityGroups")]
+
+        # A peer of a rule, under the field AWS puts it in.
+        def cidr(value: str, text: str = "") -> tuple[str, dict[str, Any]]:
+            field, key = ("Ipv6Ranges", "CidrIpv6") if ":" in value else ("IpRanges", "CidrIp")
+            return field, {key: value, **({"Description": text} if text else {})}
+
+        def named(key: str, text: str = "") -> tuple[str, dict[str, Any]]:
+            return "PrefixListIds", {"PrefixListId": lists[key], **({"Description": text} if text else {})}
+
+        def group(key: str, text: str = "") -> tuple[str, dict[str, Any]]:
+            return "UserIdGroupPairs", {"GroupId": ids[key], "UserId": acct.id, **({"Description": text} if text else {})}
+
+        def far(account: str, group_id: str, text: str, **more: Any) -> tuple[str, dict[str, Any]]:
+            return "UserIdGroupPairs", {"GroupId": group_id, "UserId": account, "Description": text, **more}
+
+        def rule(protocol: str, first: int | None, last: int | None, *peers: tuple[str, dict[str, Any]]) -> dict[str, Any]:
+            item: dict[str, Any] = {"IpProtocol": protocol, "IpRanges": [], "Ipv6Ranges": [], "PrefixListIds": [],
+                                    "UserIdGroupPairs": []}
+            if first is not None:
+                item.update(FromPort=first, ToPort=last)
+            for field, peer in peers:
+                item[field].append(peer)
+            return item
+
+        def tcp(port: int, *peers: tuple[str, dict[str, Any]]) -> dict[str, Any]:
+            return rule("tcp", port, port, *peers)
+
+        all_out = [rule("-1", None, None, cidr(anywhere))]
+        full = vpc.role == "app"
+        hub = not acct.code and "shared-srv" in vpc.role
+        names = ["default"]
+        if full:
+            names += ["web", "app", "db", "cache", "etcd", "partner-api", "bastion-old", "report-export", "monitoring",
+                      "eks-cluster-control-plane-additional-worker-nodes-managed-by-terraform-blue"]
+        elif hub:
+            names += ["scanner", "resolver"]
+        else:
+            names += ["service", "admin"]
+        names += [f"{team}-{role}" for role in ("api", "worker", "queue", "batch", "admin", "sync", "proxy", "store",
+                                                "cron", "cache", "edge", "hook", "feed", "index", "lab", "etl", "ops")
+                  for team in ("billing", "search", "orders", "ingest", "catalog", "session", "audit", "mail",
+                               "pricing", "stock", "media", "ledger", "claims", "fleet", "travel", "retail",
+                               "risk", "growth", "loyalty", "partner")][:extra]
+        ids = {name: self.g.aws_id("sg") for name in names}
+        worker = next((n for n in names if n.startswith("eks-")), "")
+        # Each balancer already names its group.
+        for item in balancers:
+            ids[f"lb-{item['LoadBalancerName']}"] = item["SecurityGroups"][0]
+        front = next((n for n in ids if n.startswith("lb-")), None)
+
+        def own_id(kind: str, key: str) -> str:
+            # From the VPC's id, so the generator's other ids stay the same.
+            return f"{kind}-0{hashlib.sha256(f'{vpc.id}{key}'.encode()).hexdigest()[:16]}"
+
+        if full:
+            ids |= {name: own_id("sg", name) for name in ("backup", "shared-services")}
+
+        inbound: dict[str, list[dict[str, Any]]] = {"default": [rule("-1", None, None, group("default"))]}
+        outbound: dict[str, list[dict[str, Any]]] = {}
+        if full:
+            scan = [tcp(9100, group("monitoring", "Metrics"), *([far(*scanner, "Shared scanner")] if scanner else []))]
+            inbound |= {
+                "web": [tcp(8080, *([group(front, "From the load balancer")] if front else [cidr(vpc.cidr)])),
+                        tcp(22, named("offices", "SSH from the offices")), tcp(443, named("cloudfront", "Only through CloudFront")),
+                        tcp(8443, named("partners", "Partner sites")), *scan],
+                "app": [tcp(8443, group("web", "From the web tier"), group("partner-api")), *scan,
+                        rule("icmp", 8, -1, cidr(SUPERNET, "Ping from the private network"))],
+                "db": [tcp(5432, group("app", "Application"), group("report-export", "Nightly export"),
+                           group("backup", "Nightly backup"))],
+                "cache": [rule("tcp", 6379, 6380, group("app", "Application"), group("web", "Sessions"))],
+                "etcd": [rule("tcp", 2379, 2380, group("etcd", "Members")), tcp(2379, group("app", "Clients"))],
+                "partner-api": [tcp(443, far("111111111111", "sg-00000000000009001", "Shared services, over the peering",
+                                             PeeringStatus="active"),
+                                    far(acct.id, "sg-00000000000009999", "Peer group was deleted", PeeringStatus="active"))],
+                "bastion-old": [tcp(22, cidr(anywhere, "SSH from anywhere"), cidr("::/0"))],
+                "monitoring": [tcp(3000, named("legacy", "Dashboards"))],
+                "shared-services": [rule("tcp", 443, 443, cidr(vpc.cidr, "Inside the VPC")), rule("udp", 53, 53, cidr(vpc.cidr, "DNS"))],
+                worker: [rule("-1", None, None, group(worker, "Node to node")), tcp(10250, group("monitoring", "Kubelet"))],
+            }
+            # The database answers only: no outbound rule at all.
+            # The database accepts the backup, whose own egress does not reach it.
+            outbound |= {"db": [], "backup": [tcp(443, named("s3", "Object storage only"))], "report-export": [tcp(443, named("s3", "Object storage only")), tcp(5432, group("db"))]}
+        elif hub:
+            inbound |= {"resolver": [rule("udp", 53, 53, cidr(SUPERNET)), tcp(53, cidr(SUPERNET))]}
+        else:
+            inbound |= {"service": [tcp(443, cidr(vpc.cidr, "Inside the VPC"), *([group(front)] if front else []))],
+                        "admin": [tcp(22, named("offices"))]}
+        many = names[-extra:] if extra else []
+        for i, name in enumerate(many):
+            inbound[name] = [rule("tcp", 8000 + i % 40, 8000 + i % 40, group(many[(i * 3 + 1) % len(many)]), group("service"))]
+            if i % 29 == 7:
+                inbound[name].append(tcp(443, cidr(anywhere, "Public endpoint")))
+        if many:
+            # One group that a hundred others may reach.
+            inbound["service"].append(tcp(5432, *(group(n) for n in many[:118])))
+        for item in balancers:
+            key = f"lb-{item['LoadBalancerName']}"
+            source = [cidr(anywhere, "HTTPS"), cidr("::/0", "HTTPS over IPv6")] if item["Scheme"] == "internet-facing" else [cidr(SUPERNET)]
+            inbound[key] = [tcp(443, *source)]
+            outbound[key] = [tcp(8080, group("web"))] if full else [tcp(443, group("service"))]
+
+        for name, group_id in ids.items():
+            acct.add("SecurityGroup", group_id, vpc.region, {
+                "GroupId": group_id, "GroupName": name if name == "default" else f"{prefix}-{name}",
+                "Description": "default VPC security group" if name == "default" else f"{name} of {prefix}",
+                "VpcId": vpc.id, "OwnerId": acct.id, "Tags": [],
+                "IpPermissions": inbound.get(name, []), "IpPermissionsEgress": outbound.get(name, all_out)})
+        # A group of one VPC that a second VPC uses too.
+        other = next((v for v in acct.vpcs if v is not vpc and v.region == vpc.region), None)
+        if full and other:
+            acct.add("SecurityGroupVpcAssociation", f"{ids['monitoring']}-{other.id}", vpc.region, {
+                "GroupId": ids["monitoring"], "VpcId": other.id, "VpcOwnerId": acct.id, "State": "associated"})
+
+        # -- the interfaces that use them
+        private, data = vpc.tier("private"), vpc.tier("data") or vpc.tier("private")
+
+        def eni(subnet: Subnet, *used: str, kind: str = "interface", text: str = "", instance: bool = False) -> None:
+            if kind == "lambda":
+                text += "-00000000-0000-4000-8000-000000000000"
+            eni_id = self.g.aws_id("eni")
+            acct.add("NetworkInterface", eni_id, vpc.region, {
+                "NetworkInterfaceId": eni_id, "SubnetId": subnet.id, "VpcId": vpc.id, "InterfaceType": kind,
+                "Description": text, "Groups": [{"GroupId": ids[name], "GroupName": name} for name in used],
+                **({"Attachment": {"InstanceId": self.g.aws_id("i")}} if instance else {})})
+
+        if full:
+            for i, name in enumerate(["web"] * 4 + ["app"] * 5 + ["etcd"] * 3 + ["partner-api", "monitoring"] + [worker] * 8):
+                eni(private[i % len(private)], name, instance=True)
+            for i in range(3):
+                eni(private[i % len(private)], "app", kind="lambda", text=f"AWS Lambda VPC ENI-{prefix}-{('orders', 'mailer', 'cleanup')[i]}")
+                eni(data[i % len(data)], "cache", text=f"ElastiCache {prefix}-cache-00{i + 1}")
+            eni(private[0], "report-export", kind="lambda", text=f"AWS Lambda VPC ENI-{prefix}-report-export")
+            for subnet in data[:2]:
+                eni(subnet, "db", text="RDSNetworkInterface")
+            endpoint = own_id("eni", "").removeprefix("eni-")
+            acct.add("NetworkInterface", f"eni-{endpoint}", vpc.region, {
+                "NetworkInterfaceId": f"eni-{endpoint}", "SubnetId": private[0].id, "VpcId": vpc.id,
+                "InterfaceType": "vpc_endpoint", "Description": f"VPC Endpoint Interface vpce-{endpoint}",
+                "Groups": [{"GroupId": ids["web"], "GroupName": "web"}]})
+
+            def own_eni(subnet: Subnet, key: str, name: str, kind: str = "interface", text: str = "", instance: bool = False) -> None:
+                eni_id = own_id("eni", f"{name}-{key}-{subnet.id}")
+                acct.add("NetworkInterface", eni_id, vpc.region, {
+                    "NetworkInterfaceId": eni_id, "SubnetId": subnet.id, "VpcId": vpc.id, "InterfaceType": kind,
+                    "Description": text, "Groups": [{"GroupId": ids[name], "GroupName": name}],
+                    **({"Attachment": {"InstanceId": eni_id.replace("eni-", "i-", 1)}} if instance else {})})
+
+            own_eni(private[0], "agent", "backup", instance=True)
+            # One group on every subnet, through every kind of resource.
+            wide, services = "shared-services", "00000000-0000-4000-8000-000000000000"
+            for subnet in vpc.subnets:
+                for i in range(3):
+                    own_eni(subnet, f"vm-{i}", wide, instance=True)
+                own_eni(subnet, "unnamed", wide)
+            for subnet in private:
+                for job in ("audit", "thumbnails", "invoices", "webhooks"):
+                    own_eni(subnet, job, wide, "lambda", f"AWS Lambda VPC ENI-{prefix}-{job}-{services}")
+                own_eni(subnet, "efs", wide, text=f"EFS mount target for fs-{own_id('eni', 'files')[4:]} (fsmt-{own_id('eni', subnet.id)[4:]})")
+                own_eni(subnet, "eks", wide, text=f"Amazon EKS {prefix}-cluster")
+                own_eni(subnet, "endpoint", wide, "vpc_endpoint", f"VPC Endpoint Interface vpce-{own_id('eni', 'logs')[4:]}")
+            for subnet in data:
+                own_eni(subnet, "rds", wide, text="RDSNetworkInterface")
+                own_eni(subnet, "cache", wide, text=f"ElastiCache {prefix}-sessions-001")
+                own_eni(subnet, "dms", wide, text="DMSNetworkInterface")
+                own_eni(subnet, "redshift", wide, text="RedshiftNetworkInterface")
+        else:
+            for subnet in private[:2]:
+                eni(subnet, "scanner" if hub else "service", instance=True)
+        for i, name in enumerate(many):
+            if i % 7:
+                eni(private[i % len(private)], name, instance=True)
+        for item in balancers:
+            for zone in item["AvailabilityZones"]:
+                subnet = next(s for s in vpc.subnets if s.id == zone["SubnetId"])
+                eni(subnet, f"lb-{item['LoadBalancerName']}", text=f"ELB app/{item['LoadBalancerName']}/example")
+        return ids
 
     def _zone_id(self, acct: Account, az: str) -> str:
         region = az[:-1]
@@ -1134,6 +1443,10 @@ class Builder:
                 self.emit_waf(acct)
                 self.emit_shield(acct)
         self.build_vpc_only()
+        with self._own_stream("network-acls"):
+            self.emit_network_acls()
+        with self._own_stream("security-groups"):
+            self.emit_security_groups()
 
 
 # ---------------------------------------------------------------------------
@@ -1180,7 +1493,17 @@ def check(builder: Builder) -> list[str]:
                           or route.get("VpcPeeringConnectionId") or route.get("GatewayId"))
                 if target not in targets:
                     errors.append(f"{acct.id}: {rtb_id} routes to unknown {target}")
-        for rtype in ("InternetGateway", "NatGateway", "LoadBalancer"):
+        used = Counter(a["SubnetId"] for acl in index["NetworkAcl"].values() for a in acl["Associations"])
+        if any(used[sid] != 1 for sid in subnets) or set(used) - set(subnets):
+            errors.append(f"{acct.id}: a subnet without exactly one network ACL")
+        groups, group_subnets = index["SecurityGroup"], {e["SubnetId"] for e in index["NetworkInterface"].values()}
+        if not group_subnets <= set(subnets):
+            errors.append(f"{acct.id}: an interface in a missing subnet")
+        for item in [*index["LoadBalancer"].values(), *index["NetworkInterface"].values()]:
+            used_groups = item.get("SecurityGroups") or [g["GroupId"] for g in item.get("Groups") or []]
+            if not set(used_groups) <= set(groups):
+                errors.append(f"{acct.id}: a security group in use is missing")
+        for rtype in ("InternetGateway", "NatGateway", "LoadBalancer", "NetworkAcl", "SecurityGroup"):
             for item_id, item in index[rtype].items():
                 vpc_id = item.get("VpcId") or (item.get("Attachments") or [{}])[0].get("VpcId")
                 if vpc_id not in vpcs:

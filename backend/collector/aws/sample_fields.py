@@ -86,6 +86,50 @@ def _pick(value: Any, spec: Any) -> Any:
     return {key: _pick(value[key], inner) for key, inner in spec.items() if key in value}
 
 
+# Start of an interface's description -> the service that made it, and the name
+# or id of the resource that AWS writes after it (None: it writes none).
+_NAME = r"([\w.:-]+)"
+INTERFACE_SERVICES: dict[str, tuple[str, str | None]] = {
+    "ELB ": ("Load balancer", rf"(?:(?:app|net|gwy)/)?{_NAME}"),
+    "RDSNetworkInterface": ("RDS", None),
+    "ElastiCache": ("ElastiCache", rf" {_NAME}"),
+    "AWS Lambda VPC ENI": ("Lambda", r"-([\w-]+?)(?=-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$|$)"),
+    "EFS mount target": ("EFS", r" for (fs-[0-9a-f]+)"),
+    "VPC Endpoint Interface": ("VPC endpoint", r" (vpce-[0-9a-f]+)"),
+    "Amazon EKS": ("EKS", rf" {_NAME}"),
+    "DMSNetworkInterface": ("DMS", None),
+    "RedshiftNetworkInterface": ("Redshift", None),
+}
+
+
+def interface_service(description: Any) -> tuple[str, str | None, str] | None:
+    """The service, the resource's name, and the part of the text they are in."""
+    if not isinstance(description, str):
+        return None
+    for start, (service, pattern) in INTERFACE_SERVICES.items():
+        if description.startswith(start):
+            found = re.compile(pattern).match(description, len(start)) if pattern else None
+            name = found.group(1) if found and not is_sensitive_value(found.group(1)) else None
+            return service, name, description[: found.end()] if found and name else start
+    return None
+
+
+def _service_text(value: Any) -> str | None:
+    """The rest of a description can hold anything, so it is dropped."""
+    found = interface_service(value)
+    return found[2] if found else None
+
+
+_SG_RULE = {
+    "IpProtocol": True,
+    "FromPort": True,
+    "ToPort": True,
+    "IpRanges": [{"CidrIp": True, "Description": True}],
+    "Ipv6Ranges": [{"CidrIpv6": True, "Description": True}],
+    "PrefixListIds": [{"PrefixListId": True, "Description": True}],
+    "UserIdGroupPairs": [{"GroupId": True, "UserId": True, "PeeringStatus": True, "Description": True}],
+}
+
 _WAF_RULE = {
     "Name": True,
     "Priority": True,
@@ -165,6 +209,57 @@ KEEP: dict[str, dict[str, Any]] = {
     "ApiGatewayVpcLink": {"id": True, "targetArns": True},
     # Only what links a private API to its VPC. Never the endpoint policy.
     "VpcEndpoint": {"VpcEndpointId": True, "VpcId": True, "VpcEndpointType": True, "ServiceName": True},
+    # ACL entries and security group rules are the one stored rule content
+    # (COLLECT_SECURITY_RULES).
+    "SecurityGroup": {
+        "GroupId": True,
+        "GroupName": True,
+        "Description": True,
+        "VpcId": True,
+        "OwnerId": True,
+        "Tags": True,
+        "IpPermissions": [_SG_RULE],
+        "IpPermissionsEgress": [_SG_RULE],
+    },
+    "SecurityGroupVpcAssociation": {"GroupId": True, "VpcId": True, "State": True},
+    # Links a subnet to its groups, and names what uses them. Addresses, DNS
+    # names, and tags stay out.
+    "NetworkInterface": {
+        "NetworkInterfaceId": True,
+        "SubnetId": True,
+        "InterfaceType": True,
+        "Description": _service_text,
+        "Attachment": {"InstanceId": True},
+        "Groups": [{"GroupId": True}],
+    },
+    "PrefixList": {
+        "PrefixListId": True,
+        "PrefixListName": True,
+        "AddressFamily": True,
+        "OwnerId": True,
+        "Tags": True,
+    },
+    "PrefixListEntries": {"PrefixListId": True, "Entries": [{"Cidr": True, "Description": True}]},
+    "NetworkAcl": {
+        "NetworkAclId": True,
+        "VpcId": True,
+        "IsDefault": True,
+        "OwnerId": True,
+        "Tags": True,
+        "Associations": [{"SubnetId": True}],
+        "Entries": [
+            {
+                "RuleNumber": True,
+                "RuleAction": True,
+                "Egress": True,
+                "Protocol": True,
+                "CidrBlock": True,
+                "Ipv6CidrBlock": True,
+                "PortRange": {"From": True, "To": True},
+                "IcmpTypeCode": {"Type": True, "Code": True},
+            }
+        ],
+    },
 }
 
 # Network objects with no rule, policy, or credential field. They still pass the net.

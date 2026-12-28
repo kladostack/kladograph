@@ -6,6 +6,7 @@ import { LIGHT_BOARD, type BoardPalette } from "./boardPalette";
 import { DRAWN_ICONS } from "./icons";
 import { VPC_ONLY_TIER_TITLE } from "./litRules";
 import type { BoardScene, SceneItem } from "./boardScene";
+import { SecurityObjects } from "./securityObjects";
 
 // Draws the overview board scene on a canvas under Cytoscape. A scene-only
 // change is drawn on the layer's own frame; whenever Cytoscape renders (pan,
@@ -269,6 +270,8 @@ export class BoardLayer {
   // Object names, above Cytoscape (objectText).
   private readonly textCanvas: HTMLCanvasElement;
   private readonly textCtx: CanvasRenderingContext2D;
+  // The security objects beside an open VPC: their own canvas, on top.
+  private readonly security: SecurityObjects;
   // The nodes whose names objectText may draw. Elements come and go (the
   // account view's are added lazily), so the set is dropped on add / remove.
   private textNodes: NodeCollection | null = null;
@@ -338,6 +341,14 @@ export class BoardLayer {
     this.textCanvas.className = "board-layer board-text";
     host.append(this.textCanvas);
     this.textCtx = this.textCanvas.getContext("2d")!;
+    this.security = new SecurityObjects(
+      cy,
+      scene,
+      () => this.palette,
+      () => this.tween !== null || this.belt !== null,
+      () => this.afterDraw?.(),
+    );
+    this.textCanvas.after(this.security.canvas);
     this.pin.onload = () => this.request();
     this.vpcIcon.onload = () => this.request();
     this.vpcIcon.src = DRAWN_ICONS.Vpc;
@@ -374,6 +385,7 @@ export class BoardLayer {
     this.host.classList.remove(BLUR_CLASS);
     this.canvas.remove();
     this.textCanvas.remove();
+    this.security.destroy();
     this.front.remove();
     this.flowCanvas.remove();
   }
@@ -406,7 +418,7 @@ export class BoardLayer {
     const w = this.host.clientWidth;
     const h = this.host.clientHeight;
     this.flowDirty = null;
-    for (const c of [this.canvas, this.flowCanvas, this.front, this.textCanvas]) {
+    for (const c of [this.canvas, this.flowCanvas, this.front, this.textCanvas, this.security.canvas]) {
       c.width = Math.max(1, Math.round(w * this.dpr));
       c.height = Math.max(1, Math.round(h * this.dpr));
       c.style.width = `${w}px`;
@@ -620,6 +632,7 @@ export class BoardLayer {
     const view = { w: this.host.clientWidth, h: this.host.clientHeight };
     this.objectText(this.textCtx, zoom, pan, view, true);
     this.paint(this.backCtx, zoom, pan, view, false);
+    this.security.draw();
     this.afterDraw?.();
   }
 
@@ -640,6 +653,7 @@ export class BoardLayer {
   // The object names for the lens (see objectText).
   paintText(ctx: CanvasRenderingContext2D, zoom: number, pan: { x: number; y: number }, view: { w: number; h: number }): void {
     this.objectText(ctx, zoom, pan, view, false);
+    this.security.paintLens(ctx, zoom, pan, this.dpr);
   }
 
   private paint(

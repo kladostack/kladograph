@@ -57,6 +57,24 @@ NODE_ID_KEYS: dict[str, str] = {
     "WafWebAcl": "webAclArn",
     # One Shield Advanced protection of one resource, in one account.
     "ShieldProtection": "protectionId",
+    # A shared subnet's ACL belongs to the VPC owner. Collected only with
+    # COLLECT_SECURITY_RULES.
+    "NetworkAcl": "nodeId",
+    # With COLLECT_SECURITY_RULES. Another account can see a shared group or
+    # prefix list under the same id.
+    "SecurityGroup": "nodeId",
+    "PrefixList": "nodeId",
+}
+
+# Labels /graph leaves out: there can be thousands, and the map reads them for
+# one VPC at a time (api/aws.py).
+ON_DEMAND_LABELS: frozenset[str] = frozenset({"SecurityGroup", "PrefixList"})
+
+# (label, relationship) -> the property /graph adds with the number of
+# on-demand nodes behind it, so the map knows what there is to load.
+ON_DEMAND_COUNTS: dict[tuple[str, str], str] = {
+    ("Vpc", "HAS_SECURITY_GROUP"): "securityGroupCount",
+    ("Subnet", "USES_SECURITY_GROUP"): "securityGroupCount",
 }
 
 # Label -> properties holding an address range in use (a CIDR string or a
@@ -98,5 +116,14 @@ REL_HAS_API_GATEWAY = "HAS_API_GATEWAY"
 REL_PROTECTS = "PROTECTS"
 # An API Gateway route or method that forwards to a load balancer.
 REL_INTEGRATES_WITH = "INTEGRATES_WITH"
+# Every VPC has one or more network ACLs, and each subnet uses exactly one.
+REL_HAS_NETWORK_ACL = "HAS_NETWORK_ACL"
+REL_USES_NETWORK_ACL = "USES_NETWORK_ACL"
+# A group's own VPC, and any other VPC it is associated with.
+REL_HAS_SECURITY_GROUP = "HAS_SECURITY_GROUP"
+# Subnet: through its network interfaces, with what each belongs to (`users`).
+REL_USES_SECURITY_GROUP = "USES_SECURITY_GROUP"
+# A rule that names another group or a prefix list, with the traffic each way.
+REL_REFERENCES = "REFERENCES"
 REL_USES = "USES"
 REL_CONNECTS = "CONNECTS"

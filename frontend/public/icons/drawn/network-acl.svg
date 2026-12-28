@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="64" height="64" role="img">
+  <title>Network ACL</title>
+  <desc>Three rules read from the top: allow, deny, allow.</desc>
+  <g fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12.5 5h9M12.5 12h9M12.5 19h9" stroke="#64748B" />
+    <path d="M2.5 5l2 2 3.6-4M2.5 19l2 2 3.6-4" stroke="#16A34A" />
+    <path d="M3.2 10l4.2 4.2M7.4 10l-4.2 4.2" stroke="#DC2626" />
+  </g>
+</svg>

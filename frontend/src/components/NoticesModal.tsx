@@ -104,6 +104,19 @@ function Detail({ detail, names }: { detail: NoticeDetail; names: ReadonlyMap<st
           </span>
         </div>
       );
+    case "permissions":
+      return (
+        <div className="cs-group">
+          <div>
+            {detail.group.accounts.length === 1 ? "Account " : "Accounts "}
+            <AccountList ids={detail.group.accounts.map((a) => a.accountId)} names={names} />
+          </div>
+          <div>
+            {detail.group.actions.length === 1 ? "Permission " : "Permissions "}
+            <code className="cs-hint">{detail.group.actions.join(", ")}</code>
+          </div>
+        </div>
+      );
     case "accounts":
       return (
         <div className="cs-group">

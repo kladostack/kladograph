@@ -32,6 +32,7 @@ def main() -> int:
     p.add_argument("--wipe", action="store_true", help="confirm that every node in that database is deleted")
     p.add_argument("--seed", type=int, default=42, help="generator seed; the same seed gives the same accounts")
     p.add_argument("--wait", type=float, default=60, help="seconds to wait for the database to answer")
+    p.add_argument("--security-rules", action="store_true", help="also load network ACLs and security groups (COLLECT_SECURITY_RULES)")
     a = p.parse_args()
     if not a.wipe:
         p.error("--wipe is required: this deletes everything in the database at --uri")
@@ -39,7 +40,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="kladograph-fake-") as tmp:
         samples, accounts = Path(tmp, "samples"), Path(tmp, "accounts.yaml")
         os.environ.update(MEMGRAPH_URI=a.uri, SAMPLES_DIR=str(samples), ACCOUNTS_FILE=str(accounts),
-                          AWS_REGIONS=REGIONS)
+                          AWS_REGIONS=REGIONS, COLLECT_SECURITY_RULES=str(a.security_rules).lower())
         subprocess.run([sys.executable, str(BACKEND / "scripts/gen_fake_samples.py"), "--seed", str(a.seed),
                         "--write-accounts"], cwd=BACKEND, env=os.environ, check=True, stdout=subprocess.DEVNULL)
 

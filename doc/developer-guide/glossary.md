@@ -229,8 +229,10 @@ Terms that only one cloud has are on that provider's page under
 | Owner-first | Scanning the owner of a shared resource before the accounts it is shared into. A cycle does it by itself. | `AccountRun` |
 | Writer | Upserts a topology, then prunes. There is one writer for every provider. | `graph_writer.py` |
 | Upsert | `MERGE` on label and id key, then set properties. It is safe to repeat. | |
-| Prune | Deleting the scanning account's elements whose run id is not this run. | |
-| Internal property | A property starting with `_`. The API strips it. | `_owningAccount`, `_lastRun` |
+| Prune | Deleting the scanning account's elements whose run id is not this run, except in scan sections a denied call could not read. | |
+| Scan section | One part of a scan, such as the NAT gateways of one region. A denied call keeps the old rows of the sections it feeds. | `_sections`, `Topology.section` |
+| Missing permission | An action the collector's role lacks in an account that was otherwise collected. | `missingActions` |
+| Internal property | A property starting with `_`. The API strips it. | `_owningAccount`, `_lastRun`, `_sections` |
 | Meta node | The hidden node holding `updatedAt` for the live stream. | `_Meta` |
 | Bootstrap | Creating one uniqueness constraint per id key at collector start. | `bootstrap_schema()` |
 | Dump | Writing raw describe items to local sample files, without the database. | `--dump` |

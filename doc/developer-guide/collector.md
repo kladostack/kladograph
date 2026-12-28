@@ -68,6 +68,10 @@ to warn. It also holds the shared resources whose owner was not collected.
 The states are `ok`, `needs_login`, `denied`, `no_profile`, `no_samples`, and
 `failed`.
 
+An account that was collected with some calls refused stays `ok` and carries
+`missingActions`, the permissions its role lacks. The map shows one warning for
+all accounts that lack the same permissions.
+
 The status is not topology. The label is not in `NODE_ID_KEYS`, has no
 `_owningAccount`, and is never pruned. It holds no credentials and no
 provider error text. A write bumps `_Meta {id: 'collector'}`, never the
@@ -153,7 +157,7 @@ manual schedule never stalls.
 The map turns alerts into notices in `frontend/src/notices.ts`. Every
 `critical` alert is an error except `live-updates-lost`, which is a warning,
 and an `info` alert is an info. Accounts that could not be opened, sign-ins,
-and missing owners are warnings. Accounts skipped on purpose are one info.
+missing owners, and missing permissions are warnings. Accounts skipped on purpose are one info.
 
 While Memgraph is down, `/stream` stays open and sends one `collector` event
 with the version `database-down`, so the map reads the status at once. The
@@ -203,8 +207,35 @@ SSO session, such as SAML tools and keys, keep their command hint.
 3. Delete edges, then nodes, owned by this account and this provider whose
    `_lastRun` is not this run. A row with no `provider` yet is included, so
    data written before the stamp is still pruned. Shared containers are
-   never deleted here.
+   never deleted here. A failed or denied call limits this step, as described
+   in [Failed and denied calls](#failed-and-denied-calls).
 4. Set `_Meta.updatedAt` so the API stream fires.
+
+### Failed and denied calls
+
+A call that fails must not delete what it could not read. What is kept depends
+on why it failed:
+
+| Failure | What is pruned | Reported |
+|---|---|---|
+| The role lacks the permission | Every section except the ones the call feeds | `missingActions` in the collector status |
+| Anything else, such as a timeout | Nothing in this account | The collector log |
+
+A section is one part of the scan, such as the NAT gateways of one region. The
+collector opens it with `topo.section`, and the writer stamps its name on each
+row as `_sections`. A row that several sections write carries all their names,
+and it is kept while any of them could not be read.
+
+A denied call goes to `topo.mark_denied` with the sections to keep. These are
+its own section and the ones built from its answer. For example, links to a
+load balancer are found only when the load balancers were read, so the web ACL
+section is kept too. On AWS, `KEPT_WITH` in `aws/permissions.py` lists these,
+and `ACTIONS` maps each call to its IAM action.
+
+A row written before `_sections` existed could belong to any section. It is
+pruned only by a scan with no denied call.
+
+### Queries and connections
 
 When the collector process exits, it closes the Bolt driver, which shuts the
 connection pool. Each query already returns its session to the pool. Closing
@@ -242,6 +273,8 @@ Every setting is in [Configuration](../operator-manual/configuration.md).
 |---|---|
 | `aws/sessions.py` | Where a session comes from. `LocalSessions` uses the profiles in the AWS config file, and `ServerSessions` assumes a role per account. It classifies a failure into a state and a hint. |
 | `aws/run.py` | `AccountRun` visits accounts, owners of shared transit gateways first, and fills the `RunReport`. |
+| `aws/security_groups.py` | Turns security group rules into rows, and names what uses each network interface. |
+| `aws/permissions.py` | The parts of a scan, the IAM action of each call, and what a denied call keeps. |
 | `aws/modes.py` | The cycles. `scan` is the service. `dump` and `feed` back the source-run flags. |
 | `aws/sso_login.py`, `aws/sso_cache.py` | Sign-in from the map, and the collector's own SSO cache. |
 
@@ -299,8 +332,8 @@ that attachment. The route can be static or propagated. A blackhole route is
 not ingress. One table and one VPC give one edge.
 
 Route lines on the table, shaped `"<cidr> GW:<next hop>"`, are capped at 200.
-Missing permission to describe tables, propagations, or search routes is
-logged and skipped. The rest of the scan still writes.
+A denied call to describe tables, propagations, or search routes is reported
+in `missingActions`, and the rest of the scan still writes.
 
 `ACCOUNT_ALIASES` holds `accountId:alias` pairs. It supplies a name for an
 account this scan cannot ask IAM about.
@@ -328,8 +361,41 @@ such integration has no link.
 
 Reading these needs `apigateway:GET`, `wafv2:ListWebACLs`, `wafv2:GetWebACL`,
 `wafv2:ListResourcesForWebACL`, `shield:DescribeSubscription`, and
-`shield:ListProtections`. A missing permission logs an error and skips that
-part. It does not stop the scan.
+`shield:ListProtections`. A missing permission skips that part and is reported.
+It does not stop the scan.
+
+### Network ACLs and security groups
+
+`COLLECT_SECURITY_RULES` turns these on, and it is off by default. The calls and
+their actions are in `SECURITY_RULE_ACTIONS`, and their policy is
+`deploy/iam/read-only-role-security-rules.json`. While the setting is off, none
+of the calls is made.
+
+| Call | Gives |
+|---|---|
+| `DescribeNetworkAcls` | Each ACL with its entries and its subnets |
+| `DescribeSecurityGroups` | Each group with its rules. One row is stored per rule and peer |
+| `DescribeSecurityGroupVpcAssociations` | The other VPCs a group belongs to |
+| `DescribeNetworkInterfaces` | Which groups each subnet uses, and through which resources |
+| `DescribeManagedPrefixLists`, `GetManagedPrefixListEntries` | The prefix lists that a collected rule names, with their ranges |
+
+Each of the five parts is a section of its own. One that fails does not skip the
+others.
+
+An interface is never a node. `interface_owner` gives the kind and name of what
+uses it. The kind comes from the interface type, and for a plain or an unknown
+type from the start of the description. `INTERFACE_SERVICES` in
+`aws/sample_fields.py` lists the descriptions it knows. AWS names no resource on
+the interfaces of RDS, DMS, and Redshift, nor on those of a service that is not
+in the list. Such an interface is stored with an empty name, and the map shows
+its interface id. An interface with no known service is EC2 when it is attached
+to an instance, and `Other` when it is not.
+
+A prefix list stores its first 1,000 ranges, `MAX_RANGES`. Its count, and the
+flag that says it holds an all-addresses range, cover the whole list.
+
+Turning the setting off removes the data. The next scan of an account writes
+none of these rows, so the prune deletes them.
 
 ## Local sample files
 
@@ -368,6 +434,9 @@ that payload.
 | `ApiGatewayIntegration` | An HTTP API integration |
 | `ApiGatewayVpcLink` | A REST VPC link |
 | `WafWebAclResources` | What one web ACL protects, one file per resource type |
+| `NetworkInterface` | What links a subnet to its security groups |
+| `SecurityGroupVpcAssociation` | One more VPC of a security group |
+| `PrefixListEntries` | The ranges of a prefix list |
 | `VpcEndpoint` | An interface endpoint, described only when a private REST API needs its VPC |
 | `ShieldSubscription` | The account's Shield Advanced subscription |
 | `Account` | The account display name from IAM |
@@ -385,8 +454,11 @@ with `-`, so the id stays readable.
 The body is the describe item plus `accountId` and `region`, so the file
 stands alone. Secrets never reach the file. A resource that can carry
 sensitive data keeps only the fields the map reads. Those resources are
-CloudFront, web ACLs, VPN connections, API Gateway objects, and VPC
-endpoints, whose policy is never kept. Every other type is declared as plain,
+CloudFront, web ACLs, VPN connections, API Gateway objects, VPC endpoints,
+network ACLs, security groups, prefix lists, and network interfaces. An
+endpoint's policy is never kept, and neither is an interface's address, DNS
+name, MAC address, or tag. The rest of an interface's description is cut off
+after the resource's name. Every other type is declared as plain,
 and an undeclared type is refused. All of them lose any field or tag named
 like a secret, and any value shaped like one.
 
@@ -403,7 +475,8 @@ files for this account that were not written this time are removed. Files
 for other accounts stay. An interrupted dump leaves the previous files in
 place.
 
-Writer fields, which are `_lastRun`, `_owningAccount`, and `provider`, are not
+Writer fields, which are `_lastRun`, `_owningAccount`, `_sections`, and
+`provider`, are not
 stored. A feed stamps them again, the same way a scan does.
 
 Do not commit these files. An example name is

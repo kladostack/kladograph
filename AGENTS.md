@@ -59,7 +59,8 @@ The collector makes describe, list, and get calls only. It never changes a
 cloud account. The one exception is the local-mode SSO device sign-in, which
 writes a token only to the collector's own cache, never to `~/.aws`. A new AWS
 call is added to `deploy/iam/read-only-role-permissions.json` in the same
-change.
+change. A call made only with `COLLECT_SECURITY_RULES` goes in the optional
+`deploy/iam/read-only-role-security-rules.json` instead.
 
 ### Secrets
 
@@ -79,7 +80,9 @@ device configuration.
 
 This is a network map. It stores what a resource is, its state, and what it
 connects to. It never stores how a rule, a policy, or an authentication
-works.
+works. The one exception is the rules of a network ACL or a security group, and
+only while `COLLECT_SECURITY_RULES` is on. WAF rules, policies, and
+authentication stay out in every case.
 
 - A resource that can carry sensitive data is filtered by a KEEP-LIST before
   anything is written, never by a list of fields to remove. A field is added
@@ -98,6 +101,10 @@ AWS:
 | VPN connection | id, state, tags, gateway ids, routes, static-routes flag, local and remote CIDRs, tunnel outside IPs | `CustomerGatewayConfiguration` (device configuration), `PreSharedKey` (tunnel keys), other tunnel options |
 | API Gateway | id, name, description, protocol, endpoint type and URL, VPC endpoint ids (a private API's VPC), stage name, route key, method and path, integration target (connection type, link id, URI without login or query string) | resource policy, authorizers, authorization type, API keys, stage variables, log and method settings, integration headers, mappings, credentials, a login or query string in a URI |
 | VPC endpoint | id, VPC id, type, service name (read only to link a private API to its VPC) | the endpoint policy, DNS entries, every other field |
+| Network ACL (only with `COLLECT_SECURITY_RULES`) | id, name, default flag, VPC id, owner account, tags, subnets that use it; each entry's rule number, action, direction, protocol, port range, ICMP type and code, IPv4 or IPv6 range | every other field; nothing at all while the flag is off |
+| Security group (only with `COLLECT_SECURITY_RULES`) | id, name, description, VPC ids, owner account, tags; each rule's protocol, port range, description, and its one peer: IPv4 or IPv6 range, prefix list id, or group id with its account and peering status | every other field; nothing at all while the flag is off |
+| Managed prefix list (only with `COLLECT_SECURITY_RULES`, only when a rule names it) | id, name, address family, owner account, tags, number of ranges, whether it holds an all-addresses range, the first 1,000 ranges with their descriptions | every other field; nothing at all while the flag is off |
+| Network interface (only with `COLLECT_SECURITY_RULES`; never a node, kept on the link between a subnet and a security group) | interface id, the kind of resource that uses it, and that resource's name or id (instance id, load balancer name, function name, endpoint id, cluster name, file system id). A sample file also holds the type, subnet id, group ids, and the start of the description up to that name | addresses, DNS names, MAC address, tags, the rest of the description, every other field; nothing at all while the flag is off |
 | Load balancer | the load balancer object and its links | listeners and listener rules (not collected), any secret-named field or secret-shaped value |
 | Shield | subscription status and dates, protection id, name, protected resource, automatic response status | any secret-named field or secret-shaped value |
 | Direct Connect connection or LAG (not collected yet; KEEP-list, never plain) | id, name, state, location, bandwidth, owner account, region, LAG id, VLAN, tags | `macSecKeys` (MACsec CKN and secret ARN), `encryptionMode`, LOA content, every other field |
@@ -148,8 +155,13 @@ and never write a release number in a doc command. A pinned install writes
   public contracts. Change them only when the change is asked for.
 - Every write is `MERGE` on the label's id key, safe to re-run. Internal
   properties start with `_` and are stripped by the API.
-- Pruning removes only the scanning account's stale rows. A partial scan
-  never prunes: a section whose call fails calls `topo.mark_incomplete`.
+- Pruning removes only the scanning account's stale rows. A failed call calls
+  `topo.mark_incomplete`, and that account is not pruned. A denied call calls
+  `topo.mark_denied`, and only the sections it feeds keep their old rows.
+- A new AWS call gets its action in `ACTIONS`, its section in `_part`, and the
+  sections built from its answer in `KEPT_WITH`
+  (`backend/collector/aws/permissions.py`). A call made only with
+  `COLLECT_SECURITY_RULES` goes in `SECURITY_RULE_ACTIONS` instead.
 - Every settings write stays under `/settings/`, and nothing the map needs to
   read is there.
 - A node that belongs in a container and has none is never rendered.

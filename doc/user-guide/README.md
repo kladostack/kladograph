@@ -13,6 +13,7 @@ nothing you do in it changes AWS.
 |---|---|
 | [Dynamic map](dynamic-map.md) | The overview of every account and Transit Gateway, and what each line means |
 | [Account view](account-view.md) | One account from its gateways to its Subnets, its traffic, and the ingress map |
+| [Network ACLs and Security Groups](security-rules.md) | The rules that filter a Subnet's traffic, and what uses each group |
 | [Account tree](account-tree.md) | One account as a tree of regions, VPCs, and Subnets |
 | [IPAM](ipam.md) | Used and free address ranges, overlaps, and suggestions |
 
@@ -43,6 +44,8 @@ The collector reads these AWS resources in every listed account and region:
 - CloudFront distributions
 - WAF web ACLs and what they protect
 - AWS Shield protections
+- Network ACLs and Security Groups with their rules, only when
+  [turned on](security-rules.md#turn-it-on)
 
 Direct Connect, and more resources and clouds, come in future releases.
 

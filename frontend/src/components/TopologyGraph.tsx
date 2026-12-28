@@ -28,6 +28,7 @@ import {
   FIT_PAD,
   LAYOUT_ANIM_MS,
   INGRESS_OFF_CLASS,
+  INGRESS_RESERVE,
   LEFT_RESERVE_CLASS,
   ingressCardRouteId,
   ingressRegionRouteId,
@@ -52,6 +53,7 @@ import { ingressMapElements, readIngressNodes, readIngressRows, type IngressMapS
 import {
   DETAIL_INGRESS_CLASS,
   detailIngressGroups,
+  ingressColumnOf,
   ingressEnabledFor,
   INGRESS_IDLE_CLASS,
   type DetailIngressGroup,
@@ -99,6 +101,8 @@ import {
 } from "../providers/aws/coreCards";
 import { accountSubset, focusSubset, indexDetail } from "../providers/aws/graphModel";
 import type { GraphEdge, GraphNode } from "../types";
+import { aclKind, type NetworkAcl } from "../providers/aws/networkAcl";
+import { DetailViewSecurityObjectRule, SECURITY_GROW, SECURITY_SLOT_CLASS, type SecurityFocus, type SecurityKind } from "../providers/aws/securityObjects";
 import { addEscapeLayer } from "./escapeStack";
 import { useEscapeLayer } from "./useEscapeLayer";
 import { Magnifier } from "./magnifier";
@@ -166,6 +170,9 @@ interface Props {
   onAccountChange?: (accountId: string | null) => void;
   // Account view: an ingress object was clicked (it opens IngressMapModal).
   onOpenIngressMap?: (target: IngressMapTarget) => void;
+  // Account view: a security object was clicked. The id is the selected
+  // subnet's, or the open VPC's for its security groups.
+  onOpenSecurity?: (kind: SecurityKind, ownerId: string) => void;
   // The toolbar search text. On the overview, core cards that match it (two
   // characters or more) get the search border until a card is opened.
   searchQuery?: string;
@@ -202,10 +209,14 @@ function syncDetailIngress(cy: Core, account: string | null, tgwOpen: boolean, s
     const picked = selectedVpc ? (cy.getElementById(selectedVpc) as NodeSingular) : null;
     const focus = open.nonempty() ? open : picked && picked.nonempty() && picked.style("display") !== "none" ? picked : null;
     const rows = readIngressRows(cy);
-    groups = detailIngressGroups(rows, account, {
-      tgwOpen,
-      focusVpc: focus ? { id: focus.id(), region: text(props(focus)["region"]) } : null,
-    });
+    const groupsOf = (vpc: NodeSingular | null) =>
+      detailIngressGroups(rows, account, {
+        tgwOpen,
+        focusVpc: vpc ? { id: vpc.id(), region: text(props(vpc)["region"]) } : null,
+      });
+    groups = groupsOf(focus);
+    // What the column holds with each VPC open: the layout keeps room for it.
+    cy.scratch(INGRESS_RESERVE, (cy.nodes(".Vpc").not(".peer-vpc").toArray() as NodeSingular[]).map((v) => ingressColumnOf(groupsOf(v))));
   }
   const key = `${account}|${groups
     .map((g) => `${g.id}:${g.members.join(",")}:${g.beside ?? ""}:${g.protects.join(",")}:${JSON.stringify(g.parts)}`)
@@ -603,7 +614,8 @@ function overlapArea(a: TipRect, b: TipRect): number {
 
 export function pickTipSpot(
   el: TipRect,
-  pointer: { x: number; y: number },
+  // Null: the card belongs beside the element, wherever the pointer came in.
+  pointer: { x: number; y: number } | null,
   size: { w: number; h: number },
   bounds: { w: number; h: number },
   avoid: { rect: TipRect; weight: number }[],
@@ -612,7 +624,7 @@ export function pickTipSpot(
   const below = el.y2 + TIP_GAP;
   const above = el.y1 - TIP_GAP - h;
   const candidates: [number, number][] = [
-    [pointer.x + CARD_GAP, pointer.y + CARD_GAP],
+    ...(pointer ? [[pointer.x + CARD_GAP, pointer.y + CARD_GAP] as [number, number]] : []),
     [el.x2 - w, below],
     [el.x1, below],
     [el.x1 - TIP_GAP - w, el.y1],
@@ -648,6 +660,33 @@ function sceneRect(cy: Core, item: SceneItem, pad = 0): TipRect {
     x2: (item.x + item.w / 2) * z + pan.x + pad,
     y2: (item.y + item.h / 2) * z + pan.y + pad,
   };
+}
+
+// A security object's box on screen at its hover size.
+function securityRect(cy: Core, slot: SceneItem): TipRect {
+  return sceneRect(cy, slot, (slot.w * (SECURITY_GROW - 1) * cy.zoom()) / 2);
+}
+
+// The security objects on show, with their places.
+function securitySlots(scene: BoardScene): { kind: SecurityKind; slot: SceneItem }[] {
+  const focus = scene.securityFocus();
+  return (focus?.kinds ?? []).flatMap((kind) => {
+    const slot = scene.securitySlot(kind, focus!.vpcId);
+    return slot ? [{ kind, slot }] : [];
+  });
+}
+
+// What a hover card covers only when no spot is free: the security objects on
+// show, and the docked detail window and legend, which lie over the card.
+const TIP_KEEP_CLEAR = 50;
+function keepClearRects(cy: Core, scene: BoardScene, host: HTMLElement): TipRect[] {
+  const out = securitySlots(scene).map(({ slot }) => securityRect(cy, slot));
+  const o = host.getBoundingClientRect();
+  document.querySelectorAll(".detail-window:is(.is-docked, .is-corner)").forEach((el) => {
+    const r = el.getBoundingClientRect();
+    out.push({ x1: r.left - o.left, y1: r.top - o.top, x2: r.right - o.left, y2: r.bottom - o.top });
+  });
+  return out;
 }
 
 // Account view: what a hover card should not cover. The lit route lits and
@@ -772,8 +811,25 @@ function paddedSize(n: NodeSingular): { w: number; h: number } {
   return { w: p.paddedWidth(), h: p.paddedHeight() };
 }
 
+// The security objects a selected object shows beside its open VPC, if any.
+function securityFocusOf(node: NodeSingular): SecurityFocus | null {
+  const acl = node.data("networkAcl") as NetworkAcl | undefined;
+  const has: Record<SecurityKind, boolean> = { sg: Number(node.data("securityGroupCount") ?? 0) > 0, acl: !!acl };
+  const kinds = (DetailViewSecurityObjectRule[String(node.data("nodeLabel") ?? "")] ?? []).filter((kind) => has[kind]);
+  const vpc = node.hasClass("Vpc") ? node : node.ancestors(".Vpc").first();
+  if (kinds.length === 0 || vpc.empty()) return null;
+  return { kinds, ownerId: node.id(), vpcId: vpc.id(), protectedIds: acl?.subnets.map((s) => s.id) ?? [] };
+}
+
+// The hover card of one security object.
+function securityTip(kind: SecurityKind, owner: NodeSingular): { title: string; rows: [string, string][] } | null {
+  if (kind === "sg") return { title: "Security groups", rows: [["in", String((owner.data("node") as GraphNode).properties["name"] ?? owner.id())], ["groups", String(owner.data("securityGroupCount") ?? 0)]] };
+  const acl = owner.data("networkAcl") as NetworkAcl | undefined;
+  return acl ? { title: "Network ACL", rows: [["name", acl.name], ["type", aclKind(acl)], ["subnets", String(acl.subnets.length)]] } : null;
+}
+
 const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGraph(
-  { elements, detail, theme, routeColors, font, onSelect, sharedAccountFilter = null, onResetFilter, onAccountChange, onOpenIngressMap, searchQuery = "" },
+  { elements, detail, theme, routeColors, font, onSelect, sharedAccountFilter = null, onResetFilter, onAccountChange, onOpenIngressMap, onOpenSecurity, searchQuery = "" },
   ref,
 ) {
   // Read by applyVisibility and the walk snapshot, so a filter change needs no
@@ -783,6 +839,8 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
   onAccountChangeRef.current = onAccountChange;
   const onOpenIngressMapRef = useRef(onOpenIngressMap);
   onOpenIngressMapRef.current = onOpenIngressMap;
+  const onOpenSecurityRef = useRef(onOpenSecurity);
+  onOpenSecurityRef.current = onOpenSecurity;
   const cyRef = useRef<Core | null>(null);
   const [hover, setHover] = useState<HoverState | null>(null);
   // Built once. A fresh stylesheet array on every render makes react-cytoscapejs
@@ -958,7 +1016,7 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
   // Set while the hover card belongs to something on the ingress side: the
   // element's box and the pointer, in canvas pixels. The card is placed once
   // it has rendered and can be measured (the layout effect below).
-  const ingressTipRef = useRef<{ el: TipRect; pointer: { x: number; y: number } } | null>(null);
+  const ingressTipRef = useRef<{ el: TipRect; pointer: { x: number; y: number } | null } | null>(null);
   useLayoutEffect(() => {
     const anchor = ingressTipRef.current;
     const el = hoverCardRef.current;
@@ -977,6 +1035,7 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
       // The tier titles keep the reader's bearings.
       ...scene.nodes(".cgw-title").map((i) => ({ rect: sceneRect(cy, i), weight: 2 })),
       ...(boardModeRef.current ? [] : detailTipAvoid(cy, scene)),
+      ...(boardModeRef.current ? [] : keepClearRects(cy, scene, host).map((rect) => ({ rect, weight: TIP_KEEP_CLEAR }))),
     ];
     const spot = pickTipSpot(
       anchor.el,
@@ -1407,6 +1466,8 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
     if (!boardModeRef.current) cardPinKeyRef.current = null;
     // A card tween still running ends at its final state before a rebuild.
     layerRef.current?.finish();
+    // So does a glide: left running, it would carry the nodes back off the wires.
+    cy.nodes(":animated").stop(true);
     sceneRef.current.setOpenPrimary(coreRef.current.primary?.root ?? null);
     arrangeAws(
       cy,
@@ -2273,6 +2334,7 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
         scene.setGroupFocus("select", detailGroups(ids));
         const peers = lit?.peers ?? new Set<string>();
         scene.setObjectsLit("select", ids, node.id(), peers);
+        scene.setSecurityFocus(securityFocusOf(node));
         detailHeldRef.current = true;
         cy.batch(() => {
           for (const id of ids) {
@@ -2343,6 +2405,7 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
     sceneRef.current.setGroupFocus("select", null);
     sceneRef.current.setRouteFocus("select", null);
     sceneRef.current.setObjectsLit("select", null);
+    sceneRef.current.setSecurityFocus(null);
     detailHeldRef.current = false;
     selectVpcRef.current = null;
     syncIngressIdle();
@@ -2861,6 +2924,31 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
       // The account view's open / close toggle under one of its transit gateways.
       const expandAt = (x: number, y: number): SceneItem | null =>
         boardModeRef.current ? null : pickTightest(sceneRef.current.nodes(".acct-expand, .vpc-expand"), x, y);
+      // The security object under the pointer. It shows for one selection only.
+      const securityAt = (x: number, y: number): { kind: SecurityKind; slot: SceneItem } | null => {
+        if (boardModeRef.current || relayoutingRef.current) return null;
+        return securitySlots(sceneRef.current).find(({ slot }) => slot.contains(x, y)) ?? null;
+      };
+      // Its hover card hangs under it, along its right edge, or on the side
+      // that covers the least. It never covers either object.
+      const syncSecurityHover = (x: number, y: number): boolean => {
+        const scene = sceneRef.current;
+        const hit = securityAt(x, y);
+        const hot = hit?.kind ?? null;
+        if (hot === scene.securityHover()) return hot !== null;
+        scene.setSecurityHover(hot);
+        const owner = hit && cy.getElementById(scene.securityFocus()!.ownerId);
+        const tip = owner?.nonempty() ? securityTip(hit!.kind, owner as NodeSingular) : null;
+        if (!hit || !tip) {
+          if (cardTipRef.current === SECURITY_SLOT_CLASS) hideHoverCard();
+          return false;
+        }
+        const box = securityRect(cy, hit.slot);
+        cardTipRef.current = SECURITY_SLOT_CLASS;
+        ingressTipRef.current = { el: box, pointer: null };
+        setHover({ ...tip, ...tipPlacement({ x: box.x2, y: box.y2 }, tip.rows.length) });
+        return true;
+      };
       let expandHot: SceneItem | null = null;
       const setExpandHot = (hit: SceneItem | null) => {
         if (expandHot === hit) return;
@@ -2921,7 +3009,8 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
           const toggle = expandAt(x, y);
           setExpandHot(toggle);
           syncSlotHover(x, y);
-          setCursor(!!toggle || slotHot !== null || ingressHot);
+          const security = syncSecurityHover(x, y);
+          setCursor(!!toggle || slotHot !== null || ingressHot || security);
           return;
         }
         const launch = launchAt(x, y);
@@ -2934,6 +3023,7 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
       };
       launchResetRef.current = () => {
         setExpandHot(null);
+        sceneRef.current.setSecurityHover(null);
         setLaunch(null, false);
         setHead(null);
         setCursor(false);
@@ -3003,6 +3093,15 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
         if (evt.target !== cy) return;
         if (!boardModeRef.current) {
           const p = evt.position;
+          // A security object opens its window. The selection stays.
+          const security = securityAt(p.x, p.y);
+          if (security) {
+            const owner = sceneRef.current.securityFocus()!.ownerId;
+            sceneRef.current.setSecurityHover(null);
+            hideHoverCard();
+            onOpenSecurityRef.current?.(security.kind, owner);
+            return;
+          }
           const toggle = expandAt(p.x, p.y);
           if (toggle) {
             // A transit gateway's toggle, or the one under a VPC's name.
@@ -3874,6 +3973,7 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
       });
       cy.on("viewport", () => overflowCheckRef.current());
       cy.on("pan zoom", () => {
+        sceneRef.current.setSecurityHover(null);
         clearDetailHover();
         clearHoverStyle();
         clearCardHot();

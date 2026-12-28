@@ -29,7 +29,7 @@ stops the servers. You only start the database.
 | Part | File |
 |---|---|
 | The servers, ports, browser, timeouts, and reports | `frontend/playwright.config.ts` |
-| Database seeding | `frontend/e2e/global-setup.ts`, which runs `backend/scripts/seed_fake_db.py` |
+| Database seeding | `frontend/e2e/global-setup.ts` and `frontend/e2e/seed.ts`, which run `backend/scripts/seed_fake_db.py` |
 | Shared helpers and the fake data's numbers | `frontend/e2e/fixtures.ts` |
 | The tests | `frontend/e2e/*.spec.ts` |
 
@@ -81,7 +81,7 @@ needed, runs the tests, and removes the container.
    ```
 
    The first lines are the seeding, then one line per test. A full run
-   takes about two minutes, most of it the production build.
+   takes about five minutes, the production build included.
 
 5. Remove the container when you are done:
 
@@ -123,7 +123,8 @@ development stack does not get in the way.
 | `overview.spec.ts` | The map loads one row per Transit Gateway copy from the API, the board layer and the toolbar are drawn, a clean collection shows no errors or warnings on the **Notices** button, **Manual** enables **Collect now** and its request reaches the API, **Collect now** during a collection asks before starting over, and the search lists accounts from two characters and keeps its text on Escape |
 | `shortcuts.spec.ts` | The shortcuts window opens from the left menu and with ?, the number keys switch views except while typing, and the Legend lists no shortcuts |
 | `empty-map.spec.ts` | The loading animation shows the progress of a first collection and gives way to the map, a lost database ends it and opens the errors once, and a load or a collector that never answers ends it too. The graph and the status are answered in the browser |
-| `account-view.spec.ts` | A search pick opens the account view, a click fills the detail window without rolling it down, the Transit Gateway's toggle opens its VPCs and Route Tables, a VPC's toggle opens its subnets, **Show all** goes back to the overview, and an account with no Transit Gateway opens on its VPCs |
+| `account-view.spec.ts` | A search pick opens the account view, a click fills the detail window without rolling it down, the Transit Gateway's toggle opens its VPCs and Route Tables, a VPC's toggle opens its subnets, **Show all** goes back to the overview, a VPC opened while the page still moves stays on its wires, and an account with no Transit Gateway opens on its VPCs |
+| `security-rules.spec.ts` | The security objects of a selected subnet and VPC, both windows and their links in the detail window, the search by name and by address, one step with Back, Forward, and Escape, the lists of resources and subnets, a failed load, and a page that keeps its size. Without the setting, nothing of it shows. It seeds the database again with security rules, and once more without them at the end |
 | `account-tree.spec.ts` | The totals of accounts, VPCs, and subnets, the search and its reset, the account wheel, and a card click in the pinned detail window |
 | `ipam.spec.ts` | The default pools, no detail window, the three modes, and a pool saved through the API that appears and goes |
 | `settings.spec.ts` | Settings on its `#settings/` address, Escape and Back close it, the dark theme survives a reload, and a filter saved by someone else appears through the live stream without a reload |

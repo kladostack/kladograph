@@ -6,6 +6,7 @@ import time
 import pytest
 
 from collector.aws import modes
+from common.topology import Topology
 
 
 @pytest.mark.parametrize("mode", ["dump", "feed", "dump-feed"])
@@ -73,13 +74,13 @@ class _Sessions:
         return modes.AccountSession(None, account_id, "")
 
 
-def _scan(monkeypatch, *, ok: bool, write=None, empty: bool = False):
+def _scan(monkeypatch, *, ok: bool, write=None, empty: bool = False, graph: Topology | None = None):
     saved = _Saved(monkeypatch)
     if empty:
         saved.graph_rows = []
     monkeypatch.setattr(modes, "live_sessions", lambda _s: _Sessions(ok))
     monkeypatch.setattr(modes, "sign_in_expired", lambda *_a, **_k: None)
-    monkeypatch.setattr(modes, "collect", lambda *_a: object())
+    monkeypatch.setattr(modes, "collect", lambda *_a: graph or Topology("aws"))
     monkeypatch.setattr(modes.AccountRun, "_owners_first", lambda *_a: None)
     monkeypatch.setattr(modes.graph_writer, "write", write or (lambda *_a, **_k: None))
     modes.scan_cycle(interval=600)
@@ -92,6 +93,15 @@ def test_every_account_failing_is_one_alert(monkeypatch):
 
 def test_a_collected_account_raises_no_alert(monkeypatch):
     assert _scan(monkeypatch, ok=True).kinds() == []
+
+
+def test_a_missing_permission_is_on_the_collected_account(monkeypatch):
+    graph = Topology("aws")
+    graph.mark_denied("wafv2:ListWebACLs", ["waf-global"])
+    saved = _scan(monkeypatch, ok=True, graph=graph)
+    row = saved.bodies[-1]["accounts"][0]
+    assert (row["state"], row["missingActions"]) == ("ok", ["wafv2:ListWebACLs"])
+    assert saved.kinds() == []
 
 
 def test_a_failed_graph_write_is_not_saved(monkeypatch):

@@ -1648,6 +1648,924 @@ select {
   }
 }
 
+/* NetworkAclWindow and SecurityGroupsWindow: the ingress map's frame. In the
+   first: left, the ACL and the subnets that use it. Right, its ingress and
+   egress rules side by side. */
+.imap.acl-window {
+  top: calc(50% + 13px);
+  height: min(940px, calc(100% - 160px));
+}
+
+.acl-window-of {
+  margin-left: 8px;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.acl-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.acl-side,
+.acl-main {
+  overflow-y: auto;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+
+.acl-side {
+  flex-shrink: 0;
+  width: 310px;
+  padding: 20px 18px;
+  border-right: 1px solid var(--border);
+}
+
+.acl-name {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.acl-id {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.acl-side p {
+  margin: 10px 0 22px;
+}
+
+.acl-side h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+.acl-side h3 span {
+  margin-left: 4px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.acl-side ul,
+.acl-col ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.acl-side li {
+  display: flex;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.acl-side li.is-here {
+  background: var(--lit-fill);
+  color: var(--lit-text);
+  font-weight: 600;
+}
+
+.acl-side li code {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+.acl-side li i {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  margin-top: 3px;
+  border-radius: 3px;
+}
+
+.acl-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 28px;
+  padding: 18px 24px 24px;
+  background: var(--bg);
+}
+
+.acl-col {
+  min-width: 0;
+}
+
+.acl-col h3 {
+  margin: 0 0 12px;
+  font-family: var(--font-display);
+  font-size: 16px;
+}
+
+.acl-col h3 span {
+  margin-left: 6px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.acl-row {
+  display: grid;
+  grid-template-columns: 44px 74px minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 0 10px;
+  align-items: baseline;
+}
+
+.acl-col-head {
+  padding: 0 12px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.acl-col li {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-bottom-width: 0;
+  background: var(--panel);
+}
+
+.acl-col li:first-child {
+  border-radius: 8px 8px 0 0;
+}
+
+.acl-col li:last-child {
+  border-bottom-width: 1px;
+  border-radius: 0 0 8px 8px;
+}
+
+.acl-col li.is-last {
+  background: var(--soft-fill);
+}
+
+.acl-number {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.acl-action {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.acl-action svg {
+  width: 13px;
+  height: 13px;
+  margin-right: 6px;
+  vertical-align: -1.5px;
+}
+
+.acl-col code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.acl-col code em {
+  display: block;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-style: normal;
+  color: var(--muted);
+}
+
+/* SecurityGroupsWindow: the list on the left, the picked group between its
+   sources and its targets, and its rules under them. The window sets the
+   --sg-* colours from the board palette. */
+.sg-window {
+  /* The rule tables' height. The Back and Forward strip sits on top of it. */
+  --sg-under-h: max(40%, 150px);
+  --sg-nav-h: 60px;
+}
+
+/* From just under the toolbar to the bottom of the screen: the rule tables
+   need the height. */
+.imap.sg-window {
+  top: calc(50% + 22px);
+  height: min(1200px, calc(100% - 68px));
+}
+
+.sg-state {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  color: var(--muted);
+}
+
+.sg-state p {
+  margin: 0;
+}
+
+.sg-retry {
+  padding: 7px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--soft-fill);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sg-bar {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sg-search {
+  width: 300px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: none;
+  background: var(--x-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.sg-search::placeholder {
+  color: var(--muted);
+}
+
+.sg-search:focus {
+  border-color: var(--search-hit);
+  box-shadow: 0 0 0 2px var(--search-mark-bg);
+}
+
+.sg-subnet {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sg-subnet select {
+  width: 270px;
+  height: 32px;
+  margin-left: 8px;
+  padding: 0 6px;
+  border: 2px solid var(--search-hit);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.sg-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sg-chips b {
+  margin-left: 3px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.sg-chips .is-on {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--panel);
+}
+
+.sg-chips .is-on b {
+  color: inherit;
+}
+
+.sg-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.sg-list,
+.sg-chain,
+.sg-under-col,
+.sg-used-list,
+.sg-ranges ul {
+  overflow-y: auto;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+
+.sg-list {
+  flex-shrink: 0;
+  width: 290px;
+  padding: 0 8px 12px;
+  border-right: 1px solid var(--border);
+}
+
+.sg-count {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 8px 6px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.sg-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  /* A VPC can have hundreds: rows out of sight are not laid out. */
+  content-visibility: auto;
+  contain-intrinsic-height: auto 31px;
+}
+
+.sg-item:hover {
+  background: var(--choice-on);
+}
+
+.sg-item.is-on {
+  background: var(--lit-fill);
+  color: var(--lit-text);
+  font-weight: 600;
+}
+
+.sg-item-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sg-item-open {
+  display: inline-flex;
+  color: var(--accent);
+}
+
+.sg-item-count {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sg-item.is-unused .sg-item-name {
+  color: var(--muted);
+}
+
+.sg-item.is-on :is(.sg-item-name, .sg-item-open, .sg-item-count) {
+  color: inherit;
+}
+
+.sg-globe {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+}
+
+.sg-empty {
+  padding: 16px 8px;
+  color: var(--muted);
+}
+
+.sg-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.sg-chain {
+  flex: 1;
+  min-height: 0;
+  margin-bottom: var(--sg-nav-h);
+}
+
+.sg-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 64px;
+  padding: 16px 24px 20px;
+}
+
+.sg-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.sg-col {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sg-col h3 {
+  margin: 0 0 2px;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.sg-col h3 span {
+  margin-left: 6px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.sg-col h3 .sg-root {
+  margin: 0;
+  color: var(--lit-border);
+  overflow-wrap: anywhere;
+}
+
+.sg-box {
+  --sg-side: var(--sg-in);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  padding: 7px 11px;
+  border: 1.5px solid var(--sg-line);
+  border-radius: 6px;
+  background: var(--x-card);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+.sg-box[data-side="out"] {
+  --sg-side: var(--sg-out);
+}
+
+.sg-box.is-go {
+  cursor: pointer;
+}
+
+.sg-box:is(.is-uncollected, .is-deleted) {
+  border-style: dashed;
+}
+
+.sg-box.is-deleted .sg-box-name {
+  text-decoration: line-through;
+}
+
+.sg-box.is-exposed {
+  border-color: var(--accent);
+}
+
+.sg-box.is-exposed .sg-box-top {
+  color: var(--accent);
+}
+
+.sg-box.is-came {
+  border-color: var(--lit-border);
+}
+
+.sg-box.is-hot {
+  border-color: var(--sg-side);
+  background: color-mix(in srgb, var(--sg-side) 13%, var(--x-card));
+}
+
+.sg-box-kind {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.sg-box-kind b {
+  font-weight: 600;
+  color: var(--lit-border);
+}
+
+.sg-box-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.security-glyph {
+  display: block;
+}
+
+.sg-box-top .security-glyph,
+.sg-centre-name .security-glyph {
+  flex-shrink: 0;
+}
+
+.sg-box-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sg-box-go {
+  flex-shrink: 0;
+  width: 17px;
+  height: 17px;
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.sg-box.is-hot .sg-box-go {
+  color: var(--sg-side);
+}
+
+.sg-box-text,
+.sg-box-note {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.sg-box-note {
+  color: var(--danger);
+}
+
+.sg-box code,
+.sg-self code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--route-cidr);
+  overflow-wrap: anywhere;
+}
+
+.sg-none {
+  padding: 9px 11px;
+  border: 1.5px dashed var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+}
+
+.sg-more {
+  padding: 7px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--soft-fill);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sg-expander {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 3px 9px 3px 5px;
+  border: 1px solid var(--tag-blue-line);
+  border-radius: 5px;
+  background: var(--tag-blue-bg);
+  color: var(--tag-blue-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sg-expander:hover {
+  border-color: var(--tag-blue-text);
+}
+.sg-expander svg {
+  width: 15px;
+  height: 15px;
+}
+
+.sg-expander[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.sg-ranges {
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.sg-ranges ul {
+  max-height: 190px;
+  margin: 0;
+  padding: 4px 0;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.sg-ranges li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+  padding: 3px 6px;
+  border-radius: 4px;
+}
+
+.sg-ranges li.is-hit {
+  background: var(--search-mark-bg);
+}
+
+.sg-ranges li span,
+.sg-ranges > div {
+  color: var(--muted);
+}
+
+.sg-ranges > div {
+  padding: 4px 6px 0;
+}
+
+.sg-centre {
+  padding: 12px 16px 14px;
+  border: 2px solid var(--lit-border);
+  border-radius: 8px;
+  background: var(--x-card);
+}
+
+.sg-centre-name {
+  display: flex;
+  gap: 9px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.sg-centre-name span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sg-centre-id {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.sg-centre-text {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+
+.sg-away {
+  margin-top: 8px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: var(--tag-amber-bg);
+  color: var(--tag-amber-text);
+  font-size: 12px;
+}
+
+.sg-self {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--soft-fill);
+}
+
+.sg-self svg {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+}
+
+.sg-self code {
+  display: block;
+}
+
+.sg-used {
+  margin-top: 12px;
+}
+
+.sg-used h4 {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.sg-homes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.sg-homes span {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--sg-private);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sg-homes .is-public {
+  background: var(--sg-public);
+}
+
+.sg-users {
+  margin: 0;
+  padding: 4px 0 0;
+  list-style: none;
+}
+
+.sg-users li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 6px;
+  font-size: 12px;
+}
+
+.sg-users code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sg-users span {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.sg-used-list {
+  max-height: clamp(70px, calc(50vh - 315px), 150px);
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+  overscroll-behavior: contain;
+}
+
+/* Back and Forward have their own strip, so they never cover a box. */
+.sg-nav {
+  position: absolute;
+  right: 18px;
+  bottom: calc(var(--sg-under-h) + 8px);
+  display: flex;
+  gap: 8px;
+}
+
+.sg-nav button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 2.5px solid var(--lit-border);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--lit-border);
+  cursor: pointer;
+}
+
+.sg-nav button:hover {
+  background: var(--lit-fill);
+  color: var(--lit-text);
+}
+
+.sg-nav button[aria-disabled="true"] {
+  opacity: 0.3;
+  background: var(--panel);
+  color: var(--lit-border);
+  cursor: default;
+}
+
+.sg-nav svg {
+  width: 22px;
+  height: 22px;
+}
+
+.sg-under {
+  flex-shrink: 0;
+  height: var(--sg-under-h);
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.sg-under-col {
+  --sg-side: var(--sg-in);
+  padding: 0 18px 10px;
+}
+
+.sg-under-col.is-out {
+  --sg-side: var(--sg-out);
+  border-left: 1px solid var(--border);
+}
+
+.sg-under-col section + section {
+  margin-top: 8px;
+}
+
+.sg-under-col h4 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 10px 0 6px;
+  background: var(--panel);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.sg-under-col p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.sg-rules {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.sg-rules th {
+  position: sticky;
+  top: 34px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  font-weight: 600;
+  text-align: left;
+}
+
+.sg-rules td {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--font-mono);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.sg-rules td:first-child {
+  white-space: nowrap;
+}
+
+.sg-rules td:last-child {
+  font-family: var(--font-ui);
+  color: var(--muted);
+}
+
+.sg-rules em {
+  color: var(--muted);
+  font-style: normal;
+}
+
+.sg-rules tr.is-hit td {
+  background: color-mix(in srgb, var(--sg-side) 16%, var(--panel));
+}
+
+/* A value in the detail window that opens a window of its own. */
+.info-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.info-link-note {
+  display: inline-block;
+  word-break: normal;
+}
+
 .ingress-map-tip {
   position: absolute;
   z-index: 4;
@@ -2119,6 +3037,8 @@ select {
   padding: 8px 10px;
   border-radius: 6px;
   font-size: 12px;
+  /* The same size wherever it sits: near the right edge it would shrink. */
+  width: max-content;
   max-width: 240px;
   box-shadow: 0 6px 18px var(--tip-shadow);
   z-index: 10;

@@ -13,6 +13,12 @@ export interface CollectorLoginGroup {
   accounts: CollectorAccountStatus[];
 }
 
+// Accounts whose collection lacked the same permissions: one policy fixes them.
+export interface CollectorPermissionGroup {
+  actions: string[];
+  accounts: CollectorAccountStatus[];
+}
+
 export interface CollectorProblems {
   // Epoch ms of the collection report the problems come from, if known.
   reportedAt?: number;
@@ -25,10 +31,12 @@ export interface CollectorProblems {
   // Every other account the collector could not open.
   accounts: CollectorAccountStatus[];
   missingOwners: CollectorMissingOwner[];
+  // Accounts that were collected, but with some calls refused.
+  permissions: CollectorPermissionGroup[];
   // Accounts the collector skipped on purpose: listed, but nothing opens them
   // here (local mode without a profile). A note, not a problem.
   skipped: CollectorAccountStatus[];
-  // Accounts and owners above; alerts are counted apart.
+  // Accounts, owners, and permission groups above; alerts are counted apart.
   count: number;
   // Critical alerts first, then the informational ones.
   alerts: AlertView[];
@@ -201,6 +209,19 @@ export function collectorAlerts(status: CollectorStatus | null, conn: Connection
   return [...views.filter((a) => a.level === "critical"), ...views.filter((a) => a.level === "info")];
 }
 
+function permissionGroups(accounts: CollectorAccountStatus[]): CollectorPermissionGroup[] {
+  const groups = new Map<string, CollectorPermissionGroup>();
+  for (const a of accounts) {
+    if (!a.missingActions?.length) continue;
+    const actions = [...a.missingActions].sort();
+    const key = actions.join(",");
+    const group = groups.get(key) ?? { actions, accounts: [] };
+    group.accounts.push(a);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
 // What the toolbar warns about: accounts the collector could not open (quiet
 // states left out) and shared backbone objects whose owner it could not collect.
 export function collectorProblems(
@@ -221,6 +242,7 @@ export function collectorProblems(
   }
   const logins = [...groups.values()].sort((a, b) => a.ssoSession.localeCompare(b.ssoSession));
   const missingOwners = status?.missingOwners ?? [];
+  const permissions = permissionGroups(status?.accounts ?? []);
   const pending = status?.pendingLogins ?? [];
   const alerts = collectorAlerts(status, conn);
   const skipped = (status?.accounts ?? []).filter((a) => !a.warn && a.state !== "ok" && a.accountId !== "current");
@@ -232,7 +254,8 @@ export function collectorProblems(
     logins,
     accounts,
     missingOwners,
-    count: warned.length + missingOwners.length,
+    permissions,
+    count: warned.length + missingOwners.length + permissions.length,
     alerts,
     critical: alerts.filter((a) => a.level === "critical"),
     info: alerts.filter((a) => a.level === "info"),

@@ -6,11 +6,11 @@ each provider's id-key map into `NODE_ID_KEYS` for the writer and the API.
 
 Memgraph stores the graph. On startup the collector calls
 `bootstrap_schema()` in `backend/common/memgraph.py`. That creates one
-uniqueness constraint per label and id property. Running it again is safe.
+uniqueness constraint and one index per label and id property. Running it again is safe.
 Those statements go through `run_autocommit`, because Memgraph rejects a
 constraint change inside the managed transaction used for ordinary reads and
-writes. A constraint also creates an index, which keeps the collector's
-`MERGE` upserts fast.
+writes. A constraint does not create an index in Memgraph. The index keeps the
+collector's `MERGE` upserts and the lookups by id fast.
 
 ## How a node is identified
 
@@ -47,9 +47,11 @@ Rows are sorted by source label, then relationship, then target label.
 
 ## Properties the API hides
 
-The writer stamps `_owningAccount`, `_lastRun`, and `provider` on every node
-and edge. `_owningAccount` is the account whose scan is allowed to delete
+The writer stamps `_owningAccount`, `_lastRun`, `_sections`, and `provider` on
+every node and edge. `_owningAccount` is the account whose scan is allowed to delete
 that element. `_lastRun` is the id of the scan that last wrote it.
+`_sections` lists the parts of the scan that wrote it, so a denied call keeps
+only its own rows. See [Collector](collector.md#failed-and-denied-calls).
 `provider` is the cloud that collected the element. It is not part of the
 node id.
 

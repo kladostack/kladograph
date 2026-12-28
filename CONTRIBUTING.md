@@ -103,7 +103,7 @@ When behaviour changes, update the page that describes it. In particular:
 | A provider colour | `doc/developer-guide/colors/<provider>.md` |
 | What a hover or click lights | `doc/developer-guide/lighting/<provider>.md` |
 | A new part of the screen or a new term | `doc/developer-guide/glossary.md` |
-| A new AWS describe or list call | `deploy/iam/read-only-role-permissions.json` |
+| A new AWS describe or list call | `deploy/iam/read-only-role-permissions.json`, or `read-only-role-security-rules.json` for a call made only with `COLLECT_SECURITY_RULES` |
 | Something users must know about a release | The release's page in `doc/releases/`, and its row in that section's README |
 
 Provider-specific labels, calls, icons, and settings go on that provider's

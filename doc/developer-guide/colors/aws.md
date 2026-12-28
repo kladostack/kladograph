@@ -162,6 +162,23 @@ colours, the VPC peering highlight, and the protected route's sheath, for
 every theme. The sheath's glow follows the chosen colour. The values above are
 the defaults.
 
+## Security objects and windows
+
+The two objects beside an open VPC are drawn icons with no ground.
+
+| Use | Light | Dark |
+|---|---|---|
+| Security groups, shield border, `lit` | `#C2410C` | `#fb923c` |
+| Security groups, bars, `groupBars` | `#7C3AED` | `#C4B5FD` |
+| Network ACL, allow marks, `protectRing` | `#16A34A` | `#4ADE80` |
+| Network ACL, deny mark, `deny` | `#DC2626` | `#F97066` |
+
+The windows use the same allow and deny colours for a rule's action. In the
+security groups window, a box and its line under the pointer take the ingress or
+the egress traffic colour. A box that is open to the internet has an `--accent`
+border. The picked group and the subnet the window was opened from take
+`--lit-fill` and `--lit-text`. A subnet's mark is its colour on the map.
+
 ## Wiring
 
 Idle wiring is the same light grey on every tier. The overview path highlight

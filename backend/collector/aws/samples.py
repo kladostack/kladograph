@@ -58,7 +58,13 @@ _SAMPLE_TYPES: tuple[str, ...] = tuple(
             "InternetGateway",
             "LoadBalancer",
             "NatGateway",
+            "NetworkAcl",
+            "NetworkInterface",
+            "PrefixList",
+            "PrefixListEntries",
             "RouteTable",
+            "SecurityGroup",
+            "SecurityGroupVpcAssociation",
             "ShieldProtection",
             "ShieldSubscription",
             "Subnet",
@@ -105,6 +111,14 @@ _LIST_CALLS: dict[tuple[str, str], tuple[str, str]] = {
     ("ec2", "describe_customer_gateways"): ("CustomerGateway", "CustomerGateways"),
     ("ec2", "describe_vpn_connections"): ("VpnConnection", "VpnConnections"),
     ("ec2", "describe_route_tables"): ("RouteTable", "RouteTables"),
+    ("ec2", "describe_network_acls"): ("NetworkAcl", "NetworkAcls"),
+    ("ec2", "describe_security_groups"): ("SecurityGroup", "SecurityGroups"),
+    ("ec2", "describe_security_group_vpc_associations"): (
+        "SecurityGroupVpcAssociation",
+        "SecurityGroupVpcAssociations",
+    ),
+    ("ec2", "describe_network_interfaces"): ("NetworkInterface", "NetworkInterfaces"),
+    ("ec2", "describe_managed_prefix_lists"): ("PrefixList", "PrefixLists"),
     ("ec2", "describe_vpc_endpoints"): ("VpcEndpoint", "VpcEndpoints"),
     ("elbv2", "describe_load_balancers"): ("LoadBalancer", "LoadBalancers"),
 }
@@ -248,6 +262,14 @@ class SampleClient:
             if row.get("TransitGatewayRouteTableId") == TransitGatewayRouteTableId
         ]
         return {"TransitGatewayRouteTablePropagations": rows}
+
+    def get_managed_prefix_list_entries(self, PrefixListId: str, **_kwargs: Any) -> dict[str, Any]:
+        if self.service != "ec2":
+            raise AttributeError("get_managed_prefix_list_entries")
+        for row in self._rows("PrefixListEntries"):
+            if row.get("PrefixListId") == PrefixListId:
+                return {"Entries": row.get("Entries") or []}
+        return {"Entries": []}
 
     def search_transit_gateway_routes(
         self, TransitGatewayRouteTableId: str, **_kwargs: Any

@@ -153,3 +153,22 @@ test("a first load with no answer is an error, unless its cause is already liste
   const down = collectorProblems(null, { apiDown: true, streamDown: false });
   assert.deepEqual(ids(buildNotices(down, slow)), ["error:alert:api-unreachable"]);
 });
+
+test("accounts lacking the same permissions share one warning that names both", () => {
+  const row = (accountId: string, missingActions?: string[]) =>
+    ({ accountId, state: "ok" as const, hint: "", source: "", warn: false, missingActions });
+  const n = notices(
+    status({
+      accounts: [
+        row("111111111111", ["wafv2:ListWebACLs"]),
+        row("222222222222", ["wafv2:ListWebACLs"]),
+        row("333333333333", ["shield:ListProtections", "ec2:DescribeVpcs"]),
+        row("444444444444"),
+      ],
+    }),
+  );
+  assert.deepEqual(n.map((x) => [x.level, x.title]), [["warning", "Missing permission"], ["warning", "Missing permissions"]]);
+  const groups = n.map((x) => (x.detail?.kind === "permissions" ? x.detail.group : null));
+  assert.deepEqual(groups.map((g) => g?.accounts.map((a) => a.accountId)), [["111111111111", "222222222222"], ["333333333333"]]);
+  assert.deepEqual(groups[1]?.actions, ["ec2:DescribeVpcs", "shield:ListProtections"]);
+});

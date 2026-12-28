@@ -41,6 +41,7 @@ does not work are in the
 | collector.intervalSeconds | int | `10800` | Seconds between collections. The first collection runs at start. `0` means manual, so the collector waits for **Collect now** in the map. With an interval set, the map's toolbar can still switch to manual. |
 | collector.nodeSelector | object | `{}` | Collector node selector. |
 | collector.resources | object | `{}` | Collector container resources. |
+| collector.securityRules | bool | `false` | Also collect network ACLs and security groups with their rules, and the prefix lists those rules name. The read-only role then needs one more policy, `deploy/iam/read-only-role-security-rules.json`. Turned off again, the next collection of each account removes them. |
 | collector.tolerations | list | `[]` | Collector tolerations. |
 | deployMode | string | `"server"` | Where the collector gets AWS credentials. With `server`, the service account's IAM role, through EKS IRSA or Pod Identity, assumes `aws.roleName` in every listed account, or reads its own account when `aws.roleName` is empty. With `local`, the collector reads the AWS config folder mounted from the node, as set in `localAws`. Use `local` for a cluster on your own machine. |
 | dex.config.connectors | list | `[]` | Your identity system. The authentication guide has examples for Keycloak, Okta, Microsoft Entra ID, and GitHub. |

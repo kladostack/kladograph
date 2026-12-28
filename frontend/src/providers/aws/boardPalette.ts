@@ -79,6 +79,10 @@ export interface BoardPalette {
   // The ring on a web ACL or Shield and the rows it protects, and the
   // glowing sheath around the orange route between them.
   protectRing: string;
+  // The bars in the security group shield. Its border is `lit`.
+  groupBars: string;
+  // A network ACL's deny. Its allow is `protectRing`.
+  deny: string;
   protectSheath: string;
   protectGlow: string;
   // Detailed view: a highlighter band over every lit VPC peering route, one
@@ -171,6 +175,8 @@ const LIGHT_BASE: BasePalette = {
   rowLitBorder: "#C2410C",
   rowLitText: "#7c2d12",
   protectRing: "#16A34A",
+  groupBars: "#7C3AED",
+  deny: "#DC2626",
   protectSheath: "#3DFF8F",
   protectGlow: "rgba(34, 230, 120, 0.55)",
   peerHighlight: "#8B5A2B",
@@ -248,6 +254,8 @@ const DARK_BASE: BasePalette = {
   rowLitBorder: "#fb923c",
   rowLitText: "#ffedd5",
   protectRing: "#4ADE80",
+  groupBars: "#C4B5FD",
+  deny: "#F97066",
   protectSheath: "#5CFFA3",
   protectGlow: "rgba(92, 255, 163, 0.85)",
   peerHighlight: "#A9743F",
