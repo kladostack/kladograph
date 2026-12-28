@@ -54,7 +54,7 @@ ASN are in the hover card and the detail window.
 | `src/components/IpamView.tsx` | IPAM, with the pool list, the address map, and finding a free block. |
 | `src/components/PoolSettings.tsx` | The IP pools section of Settings. |
 | `src/ipam/cidr.ts` | IPv4 CIDR arithmetic shared by every provider. |
-| `src/components/Toolbar.tsx` | The search slot, Show all, and the collapse all, expand all, fit, and refresh icons. |
+| `src/components/Toolbar.tsx` | The search slot, Show all, the collapse all and fit icons, the light and dark switch, the collection control, the status label, and the **Notices** button. |
 | `src/components/SideMenu.tsx` | The left menu, with provider, layout, filter, and the shortcuts, documentation, and settings icons. |
 | `src/docLinks.ts` | Every link from the app to the project's pages. A unit test checks that each page exists. |
 | `src/components/DocsModal.tsx`, `src/components/DocLinkList.tsx` | The documentation window, and the link list it shares with About. |

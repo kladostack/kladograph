@@ -35,6 +35,17 @@ def refuse_removed_mode() -> None:
         )
 
 
+def configure_logging(level: str) -> None:
+    logging.basicConfig(
+        level=level.upper(),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    # At DEBUG botocore logs whole response bodies, and a VPN connection's holds
+    # its pre-shared keys. So it stays at errors whatever the level. Its warning
+    # for an expired sign-in is a traceback, and the collector reports that itself.
+    logging.getLogger("botocore").setLevel(logging.ERROR)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="AWS network topology collector")
     deploy = parser.add_mutually_exclusive_group()
@@ -111,14 +122,7 @@ def main() -> None:
     if (args.reset or args.update) and not args.feed_local:
         parser.error("--reset and --update are only valid with --feed-local.")
 
-    logging.basicConfig(
-        level=args.log_level.upper(),
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
-    # An expired sign-in is reported by the collector with its fix; botocore's
-    # own warning for it is a traceback. Keep botocore to errors only.
-    if args.log_level.upper() != "DEBUG":
-        logging.getLogger("botocore").setLevel(logging.ERROR)
+    configure_logging(args.log_level)
 
     # As PID 1 in a container, Python ignores SIGTERM unless it is handled.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
