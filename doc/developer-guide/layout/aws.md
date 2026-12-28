@@ -763,10 +763,12 @@ keeps it in every tier of the page. The colours are in
 While an object is clicked, hovering another shows that one's rectangles, and
 leaving it brings the clicked object's back. Nothing opens or moves on hover.
 A transit gateway of the account opens or closes from its toggle only, and a
-click on the transit gateway selects it. Opening selects it, so it takes its
-colour and its route lits while it opens. Closing clears the selection. A VPC
-behaves the same. A double click selects, like a single click. Route lits and
-traffic are described below.
+click on the transit gateway selects it. The one exception, a click while
+another one is open, is under [VPC tier](#vpc-tier). Opening a transit gateway
+lights nothing and clears the selection. A VPC also has a toggle, but opening
+it selects it, so it takes its colour and its route lits while it opens.
+Closing either one clears the selection. A double click selects, like a single
+click. Route lits and traffic are described below.
 
 ### Routing tier
 
