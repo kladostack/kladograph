@@ -45,6 +45,7 @@ import {
   DETAIL_INGRESS_CLASS,
   SHIELD_LABEL,
   ingressLinkAllowed,
+  type DetailIngressColumn,
   type DetailIngressGroup,
   type DetailIngressStartRef,
 } from "./detailIngress";
@@ -124,6 +125,8 @@ const DDOS_GAP = 24;
 // a region still has to match that region. The stylesheet repeats this name;
 // style.ts cannot import layout.ts.
 export const LEFT_RESERVE_CLASS = "left-reserve";
+// Core scratch key: the ingress column of the account view with each VPC open.
+export const INGRESS_RESERVE = "_ingressReserve";
 
 // Route end for an ingress account card as a whole. A collapsed core card's
 // hover lights routes to the card's edge, never to the objects in it.
@@ -247,6 +250,11 @@ const SECURITY_ROOM = SECURITY_GAP + SECURITY_SIZE;
 // The least the open container reaches right of the backbone when it slides
 // left to make that room: the backbone still comes down inside it.
 const SPINE_KEEP = 40;
+// An open VPC's container with the internet gateway under it, at its tallest.
+// Subnets are always one row, so only a missing gateway row makes it shorter.
+const OPEN_VPC_H = 326;
+// From its outer subnets to the container's edge, zone box included.
+const OPEN_VPC_SIDE = 74;
 // Below this canvas width the docked detail window takes most of the page,
 // and no room is kept beside it.
 const DOCK_MIN_CANVAS_W = 1100;
@@ -346,31 +354,7 @@ export function packInteriors(visible: NodeCollection, bundle: number, spineW: n
     );
     const all = rows.flat();
     if (all.length > 0) {
-      const split = Math.ceil(all.length / 2);
-      // Leaf centres from x = 0, then shifted so the split gap is on the spine.
-      const xs: number[] = [];
-      let x = 0;
-      let splitAt = 0;
-      let i = 0;
-      rows.forEach((row, zi) => {
-        row.forEach((k, ki) => {
-          if (i > 0) {
-            // Two zones keep both boxes' padding and the zone gap between them.
-            let gap = ki === 0 && zi > 0 ? 2 * AZ_BOX_PAD + VPC_ZONE_GAP : COL_GAP;
-            if (i === split) {
-              gap = Math.max(gap, 2 * clear);
-              splitAt = x + gap / 2;
-            }
-            x += gap;
-          }
-          const w = widthOf(k);
-          xs.push(x + w / 2);
-          x += w;
-          i++;
-        });
-      });
-      // A lone object (or an odd one out) sits left of the spine.
-      if (split === all.length) splitAt = x + clear;
+      const { xs, splitAt } = subnetRow(rows, widthOf, clear);
       const dx = anchorX - splitAt;
       all.forEach((k, j) => k.position({ x: xs[j] + dx, y: nextTop + k.outerHeight() / 2 }));
     }
@@ -388,6 +372,47 @@ export function packInteriors(visible: NodeCollection, bundle: number, spineW: n
     }
     spineAt(vpc, anchorX);
   });
+}
+
+// Leaf centres of an open VPC's subnet row from x = 0, and the spine's place in
+// it: the gap between the two middle subnets.
+function subnetRow(rows: NodeSingular[][], widthOf: (k: NodeSingular) => number, clear: number): { xs: number[]; splitAt: number; w: number } {
+  const count = rows.reduce((n, row) => n + row.length, 0);
+  const split = Math.ceil(count / 2);
+  const xs: number[] = [];
+  let x = 0;
+  let splitAt = 0;
+  rows.forEach((row, zi) => {
+    row.forEach((k, ki) => {
+      if (xs.length > 0) {
+        // Two zones keep both boxes' padding and the zone gap between them.
+        let gap = ki === 0 && zi > 0 ? 2 * AZ_BOX_PAD + VPC_ZONE_GAP : COL_GAP;
+        if (xs.length === split) {
+          gap = Math.max(gap, 2 * clear);
+          splitAt = x + gap / 2;
+        }
+        x += gap;
+      }
+      const w = widthOf(k);
+      xs.push(x + w / 2);
+      x += w;
+    });
+  });
+  // A lone object (or an odd one out) sits left of the spine.
+  if (split === count) splitAt = x + clear;
+  return { xs, splitAt, w: x };
+}
+
+// The reach either side of the spine that a VPC's container has once open,
+// read without opening it.
+function openReachOf(vpc: NodeSingular): { left: number; right: number } {
+  const byName = (a: NodeSingular, b: NodeSingular) =>
+    String(a.data("displayLabel") ?? "").localeCompare(String(b.data("displayLabel") ?? ""));
+  const rows = (vpc.children(".AvailabilityZone").toArray() as NodeSingular[])
+    .sort(byName)
+    .map((az) => az.children().toArray() as NodeSingular[]);
+  const { splitAt, w } = subnetRow(rows, (k) => k.outerWidth() + 2, ((ACCOUNT_LINES - 1) * ACCT_BUS_PITCH) / 2 + VPC_SPINE_GAP);
+  return { left: splitAt + OPEN_VPC_SIDE, right: Math.max(0, w - splitAt) + OPEN_VPC_SIDE };
 }
 
 // Where the spine sits from the open container's left edge, for packVpcTier.
@@ -2552,15 +2577,22 @@ function layoutAccountView(
   const ingressBlocks = (["regional", "global"] as const)
     .map((c) => ingress.filter((n) => n.data("ingressContainer") === c))
     .filter((b) => b.length > 0);
-  const colW =
-    ingress.length > 0
-      ? INGRESS_BOX_PAD + INGRESS_TILE + INGRESS_COL_GAP + (shields.length > 0 ? INGRESS_TILE + SHIELD_LINK : 0)
+  const columnW = (c: DetailIngressColumn) =>
+    c.objects > 0 ? INGRESS_BOX_PAD + INGRESS_TILE + INGRESS_COL_GAP + (c.shields ? INGRESS_TILE + SHIELD_LINK : 0) : 0;
+  const columnH = (c: DetailIngressColumn) =>
+    c.objects > 0
+      ? c.objects * INGRESS_STEP - INGRESS_ROW_GAP + c.containers * 2 * VPC_REGION_PAD + (c.containers - 1) * INGRESS_ROW_GAP
       : 0;
-  const colH =
-    ingress.length > 0
-      ? ingress.length * INGRESS_STEP - INGRESS_ROW_GAP + ingressBlocks.length * 2 * VPC_REGION_PAD + (ingressBlocks.length - 1) * INGRESS_ROW_GAP
-      : 0;
-  const vpcH = draftTier ? VPC_LINE_INSET + vpcLinesH + VPC_REGION_DROP + peerHead + Math.max(draftTier.h, colH) : 0;
+  const column: DetailIngressColumn = { objects: ingress.length, containers: ingressBlocks.length, shields: shields.length > 0 };
+  const colW = columnW(column);
+  const colH = columnH(column);
+  const columnsOpen = [column, ...((cy.scratch(INGRESS_RESERVE) as DetailIngressColumn[] | undefined) ?? [])];
+  const reservedColW = Math.max(...columnsOpen.map(columnW));
+  const reservedColH = Math.max(...columnsOpen.map(columnH));
+  const vpcHeight = (h: number) => VPC_LINE_INSET + vpcLinesH + VPC_REGION_DROP + peerHead + h;
+  const vpcH = draftTier ? vpcHeight(Math.max(draftTier.h, colH)) : 0;
+  // The same tier with a VPC open, whether or not one is.
+  const reservedH = draftTier ? vpcHeight(Math.max(draftTier.reservedH, reservedColH)) : 0;
   // Each side of the VPC row, and the open container, fit in half the page,
   // the ingress column with the left side.
   // Beside an open container with security objects, the layout keeps their
@@ -2570,28 +2602,42 @@ function layoutAccountView(
   const dockRoom = Math.max(1, halfRoom - (cw >= DOCK_MIN_CANVAS_W ? DETAIL_DOCK_W : 0));
   const slideAt = (tier: VpcTierPack, zoom: number) =>
     secured ? Math.min(Math.max(0, tier.openRightW + SECURITY_ROOM - dockRoom / zoom), Math.max(0, tier.openRightW - SPINE_KEEP)) : 0;
-  const openFit = (tier: VpcTierPack) =>
-    secured
+  const openFit = (left: number, right: number, withObjects: boolean, colW: number) =>
+    withObjects
       ? Math.min(
-          halfRoom / Math.max(tier.openLeftW + colW + titleRoom, 1),
-          (halfRoom + dockRoom) / Math.max(tier.openLeftW + tier.openRightW + SECURITY_ROOM + colW + titleRoom, 1),
+          halfRoom / Math.max(left + colW + titleRoom, 1),
+          (halfRoom + dockRoom) / Math.max(left + right + SECURITY_ROOM + colW + titleRoom, 1),
           dockRoom / (SPINE_KEEP + SECURITY_ROOM),
         )
-      : halfRoom / Math.max(Math.max(tier.openLeftW, tier.openRightW) + colW + titleRoom, 1);
+      : halfRoom / Math.max(Math.max(left, right) + colW + titleRoom, 1);
   const vpcFit = draftTier
     ? Math.min(
         Math.max(1, halfRoom - boneHalf) / Math.max(draftTier.leftW + colW + titleRoom, 1),
         Math.max(1, halfRoom - boneHalf) / Math.max(draftTier.rightW, 1),
-        openFit(draftTier),
+        openFit(draftTier.openLeftW, draftTier.openRightW, secured, colW),
       )
     : Infinity;
+  // The same with any one of the VPCs open.
+  const reservedFit = Math.min(
+    vpcFit,
+    Math.max(1, halfRoom - boneHalf) / Math.max((draftTier?.leftW ?? 0) + reservedColW + titleRoom, 1),
+    ...vpcs.map((v) => {
+      const reach = openReachOf(v);
+      return openFit(reach.left, reach.right, v.data("hasSecurityObjects") === true, reservedColW);
+    }),
+  );
   const zoomFor = (plan: ReturnType<typeof planAccountBoard>) => {
     const coreH = objects.length > 0 ? plan.bottom - plan.top : 0;
     const upperH = coreH + (coreH > 0 && routingH > 0 ? m.tierGap : 0) + routingH;
     const w = Math.max(plan.sideW, routingDraft.sideW) + titleRoom;
-    const totalH = upperH + (upperH > 0 && vpcH > 0 ? m.tierGap : 0) + vpcH;
+    const pageFit = (tierH: number) => pageRoom / Math.max(upperH + (upperH > 0 && tierH > 0 ? m.tierGap : 0) + tierH, 1);
+    const capped = Math.min(upperRoom / Math.max(upperH, 1), pageFit(vpcH), vpcFit);
+    // Upper tiers that pass their cap may still leave room for an open VPC.
+    // The page then takes the size that holds any one of them, open or not, so
+    // a toggle does not resize it.
+    const roomy = draftTier ? Math.min(pageFit(reservedH), reservedFit) : 0;
     // Never blown up past natural size: a near-empty page stays at 1.
-    return Math.min(1, sideRoom / Math.max(w, 1), upperRoom / Math.max(upperH, 1), pageRoom / Math.max(totalH, 1), vpcFit);
+    return Math.min(1, sideRoom / Math.max(w, 1), Math.max(capped, roomy));
   };
 
   // Objects per row, both sides together: the count the page can draw largest.
@@ -2788,6 +2834,7 @@ function layoutAccountView(
           SECURITY_SLOT_CLASS,
           { kind, vpcId: id },
         );
+      at("sg", -1);
       at("acl", 1);
     }
 
@@ -3039,6 +3086,8 @@ interface VpcTierPack {
   openLeftW: number;
   openRightW: number;
   h: number;
+  // The height with a VPC open, the same whether or not one is.
+  reservedH: number;
   spots: VpcSpot[];
   rects: VpcRegionRect[];
   peerRects: PeerRect[];
@@ -3376,12 +3425,12 @@ function packVpcTier(
   let h = peers.length > 0 ? rowBottom + PEER_ACCOUNT_PAD : rowBottom;
   let openLeftW = 0;
   let openRightW = 0;
+  const containerTop = toggleY + VPC_TOGGLE_D / 2 + VPC_TRACK_GAP;
   const open = vpcs.find(isOpen);
   if (open) {
     const box = withLabel(open);
     // packInteriors left the spine this far from the container's left edge.
     const spineDx = Number(open.scratch("_spineDx") ?? box.w / 2);
-    const containerTop = toggleY + VPC_TOGGLE_D / 2 + VPC_TRACK_GAP;
     place(open, -spineDx, containerTop);
     openLeftW = spineDx;
     openRightW = box.w - spineDx;
@@ -3394,7 +3443,8 @@ function packVpcTier(
     );
     h = containerTop + box.h + igwH + VPC_REGION_PAD;
   }
-  return { leftW: lw + VPC_REGION_PAD, rightW: Math.max(rw + VPC_REGION_PAD, peerW), openLeftW, openRightW, h, spots, rects, peerRects, toggleY, icon };
+  const reservedH = Math.max(h, containerTop + OPEN_VPC_H + VPC_REGION_PAD);
+  return { leftW: lw + VPC_REGION_PAD, rightW: Math.max(rw + VPC_REGION_PAD, peerW), openLeftW, openRightW, h, reservedH, spots, rects, peerRects, toggleY, icon };
 }
 
 const peerAccountOf = (v: NodeSingular) => String(v.data("accountId") ?? "");

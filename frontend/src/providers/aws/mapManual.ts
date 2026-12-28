@@ -52,8 +52,8 @@ const OBJECTS: [label: string, name: string, text: string][] = [
 const iconOf = (label: string): string | undefined =>
   label === "Vpc" ? DRAWN_ICONS.Vpc : label === "NatGateway" || label === "InternetGateway" ? DRAWN_ICONS[label] : getAccountViewIcon(label);
 
-// `networkAcls`: the graph holds network ACLs, so the map can show one.
-export function awsMapManual(p: BoardPalette, { networkAcls = false } = {}): ManualSection[] {
+// `securityGroups`, `networkAcls`: the graph holds some, so the map can show them.
+export function awsMapManual(p: BoardPalette, { securityGroups = false, networkAcls = false } = {}): ManualSection[] {
   return [
     {
       title: "Routes",
@@ -81,6 +81,9 @@ export function awsMapManual(p: BoardPalette, { networkAcls = false } = {}): Man
       title: "Objects",
       rows: [
         ...OBJECTS.map(([label, name, text]) => ({ name, text, icon: iconOf(label) })),
+        ...(securityGroups
+          ? [{ name: "Security groups", text: "Detailed view: the groups of the selected subnet, or of the selected open VPC. A click opens their rules.", icon: DRAWN_ICONS.SecurityGroup }]
+          : []),
         ...(networkAcls
           ? [{ name: "Network ACL", text: "Detailed view: the rules in front of the selected subnet. A click opens them.", icon: DRAWN_ICONS.NetworkAcl }]
           : []),

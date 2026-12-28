@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="64" height="64" role="img">
+  <title>Security group</title>
+  <desc>A shield with the bars of a firewall.</desc>
+  <g fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 2.6l8 3.2v5.7c0 4.9-3.3 8.4-8 10-4.7-1.6-8-5.1-8-10V5.8L12 2.6Z" stroke="#C2410C" />
+    <path d="M8 9.5h8M8 14h8M12 9.5v4.5" stroke="#7C3AED" />
+  </g>
+</svg>

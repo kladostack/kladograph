@@ -687,11 +687,15 @@ cell 1,1 at the top left and cell 24,24 at the bottom right. The rule is
 
 The upper blocks are caps, not reservations. Tiers stack from the top, with
 only the tier gap between them, so the room an upper tier does not use goes to
-the VPC table under it. There is no ingress table in this view.
+the VPC table under it. When the upper tiers pass their cap and the page still
+has room for an open VPC, the page takes the size that holds any one of its
+VPCs open. It keeps that size with the VPCs closed, so a toggle does not resize
+it.
+There is no ingress table in this view.
 
 Objects keep their size, so the page has one zoom. It is the largest zoom,
 never above 1, at which three things hold. The core table and the routing tier
-fit their cells together, each side of the VPC table fits half the page, and
+fit their cells together or leave room for an open VPC, each side of the VPC table fits half the page, and
 the whole stack fits the page height, less 12px on each side. Fit maps the
 whole grid onto the canvas, with no outer margin. A resize, an opened transit
 gateway, or an expanded VPC lays the grid out again.

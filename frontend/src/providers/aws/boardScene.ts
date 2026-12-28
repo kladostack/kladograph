@@ -143,7 +143,7 @@ export class BoardScene {
   // The hovered / selected object itself, and the peered VPCs, per kind.
   private toneHover: { self: string | null; peers: ReadonlySet<string> } = { self: null, peers: new Set() };
   private toneSelect: { self: string | null; peers: ReadonlySet<string> } = { self: null, peers: new Set() };
-  // Account view: the security object on show, and the one under the pointer.
+  // Account view: the security objects on show, and the one under the pointer.
   private security: SecurityFocus | null = null;
   private securityHot: SecurityKind | null = null;
   // Overview: the toolbar search query (lower case, "" for none). Core cards
@@ -254,9 +254,9 @@ export class BoardScene {
     return this.flows;
   }
 
-  // The same selection again is no change: the object does not turn twice.
+  // The same selection again is no change: the objects do not turn twice.
   setSecurityFocus(focus: SecurityFocus | null): void {
-    if (this.security && focus && this.security.ownerId === focus.ownerId && this.security.kind === focus.kind) {
+    if (this.security && focus && this.security.ownerId === focus.ownerId && this.security.kinds.join() === focus.kinds.join()) {
       Object.assign(this.security, focus);
       return;
     }

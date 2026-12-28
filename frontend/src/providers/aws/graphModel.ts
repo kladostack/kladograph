@@ -559,6 +559,7 @@ export function toElements(graph: Graph): ElementDefinition[] {
   // Which ACL each subnet uses, and the VPCs that keep room for the object.
   const acls = buildNetworkAcls(graph);
   const aclVpcs = new Set([...acls.keys()].map((id) => subnetToVpc.get(id)));
+  const groupCount = (n: GraphNode) => Number(n.properties["securityGroupCount"] ?? 0);
 
   const elements: ElementDefinition[] = [];
   const azBoxes = new Map<string, { vpcId: string; az: string }>();
@@ -611,7 +612,8 @@ export function toElements(graph: Graph): ElementDefinition[] {
             return typeof id === "string" ? accountName.get(id) ?? id : undefined;
           })(),
           region,
-          ...(aclVpcs.has(node.id) && { hasSecurityObjects: true }),
+          ...((aclVpcs.has(node.id) || groupCount(node) > 0) && { hasSecurityObjects: true }),
+          ...(groupCount(node) > 0 && { securityGroupCount: groupCount(node) }),
           node: augmented,
         },
         classes: "Vpc",
@@ -643,6 +645,7 @@ export function toElements(graph: Graph): ElementDefinition[] {
           parent,
           isPublic,
           ...(acls.has(node.id) && { networkAcl: acls.get(node.id) }),
+          ...(groupCount(node) > 0 && { securityGroupCount: groupCount(node) }),
           node: subnetNode,
         },
         classes: `Subnet ${isPublic ? "public" : "private"}`,

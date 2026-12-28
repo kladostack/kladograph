@@ -75,7 +75,8 @@ function portText(from: number | null, to: number | null): string {
   return from === to ? `${from}` : `${from}-${to}`;
 }
 
-export function aclTraffic(entry: Record<string, unknown>): string {
+// Also reads a security group rule (securityGroups.ts).
+export function ruleTraffic(entry: Record<string, unknown>): string {
   const protocol = text(entry["protocol"]);
   if (protocol === "-1") return "all traffic";
   const name = PROTOCOL[protocol] ?? `protocol ${protocol}`;
@@ -92,7 +93,7 @@ function toRule(entry: Record<string, unknown>): AclRule {
     number: last ? "*" : String(number),
     last,
     allow: entry["action"] === "allow",
-    traffic: aclTraffic(entry),
+    traffic: ruleTraffic(entry),
     cidr,
     ...(EVERYONE.has(cidr) && { meaning: last ? "everything else" : "anywhere" }),
   };

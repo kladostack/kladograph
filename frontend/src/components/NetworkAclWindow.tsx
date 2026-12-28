@@ -1,8 +1,9 @@
 import { createPortal } from "react-dom";
 import { boardPalette, type BoardPalette } from "../providers/aws/boardPalette";
 import type { AclRule, NetworkAcl } from "../providers/aws/networkAcl";
-import { NETWORK_ACL_ICON, SECURITY_ICON_STROKE, SECURITY_ICON_VIEW } from "../providers/aws/securityIcons";
+import { NETWORK_ACL_ICON } from "../providers/aws/securityIcons";
 import type { Theme } from "../theme";
+import SecurityGlyph from "./SecurityGlyph";
 import { useEscapeLayer } from "./useEscapeLayer";
 
 interface Props {
@@ -24,7 +25,7 @@ export default function NetworkAclWindow({ acl, subnetId, theme, onClose }: Prop
       <section className="imap acl-window" role="dialog" aria-modal="true" aria-label={`Network ACL ${acl.name}`}>
         <header className="imap-head">
           <span className="imap-glyph" aria-hidden="true">
-            <AclGlyph palette={palette} />
+            <SecurityGlyph icon={NETWORK_ACL_ICON} palette={palette} />
           </span>
           <h2 className="imap-title">
             Network ACL {here && <span className="acl-window-of">Subnet {here.name}</span>}
@@ -111,17 +112,5 @@ function Rules({ title, peer, rules, palette }: { title: string; peer: string; r
         ))}
       </ol>
     </div>
-  );
-}
-
-function AclGlyph({ palette }: { palette: BoardPalette }) {
-  return (
-    <svg viewBox={`0 0 ${SECURITY_ICON_VIEW} ${SECURITY_ICON_VIEW}`} width="24" height="24">
-      <g fill="none" strokeWidth={SECURITY_ICON_STROKE} strokeLinecap="round" strokeLinejoin="round">
-        {NETWORK_ACL_ICON.map((s) => (
-          <path key={s.color} d={s.d} stroke={palette[s.color]} />
-        ))}
-      </g>
-    </svg>
   );
 }

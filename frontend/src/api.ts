@@ -1,5 +1,6 @@
 import type { ProviderId } from "./providers";
 import type { CollectorStatus, FilterCategory, Graph } from "./types";
+import type { SecurityGroupsAnswer } from "./providers/aws/securityGroups";
 import type { PoolDef, ReservationDef } from "./providers/aws/ipamModel";
 
 const BASE = "/api";
@@ -10,6 +11,13 @@ export async function fetchGraph(provider: ProviderId, signal?: AbortSignal): Pr
   if (!res.ok) {
     throw new Error(`Failed to load graph: ${res.status} ${res.statusText}`);
   }
+  return res.json();
+}
+
+// One VPC's security groups. They are not in the graph: there can be thousands.
+export async function fetchSecurityGroups(vpcId: string, signal?: AbortSignal): Promise<SecurityGroupsAnswer> {
+  const res = await fetch(`${BASE}/aws/security-groups?${new URLSearchParams({ vpc: vpcId })}`, { signal });
+  if (!res.ok) throw new Error(`Failed to load security groups: ${res.status} ${res.statusText}`);
   return res.json();
 }
 

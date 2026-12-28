@@ -6,6 +6,7 @@ import { usePanelDrag } from "./usePanelDrag";
 import { useRailTip } from "./panelChrome";
 import { DETAIL_DOCK_W, initialDetailRolled, saveDetailRolled } from "../detailWindow";
 import { aclKind, type NetworkAcl } from "../providers/aws/networkAcl";
+import type { SecurityKind } from "../providers/aws/securityObjects";
 import { useEscapeLayer } from "./useEscapeLayer";
 
 interface Props {
@@ -17,14 +18,16 @@ interface Props {
   // Held open, docked, from the toolbar to the bottom of the screen: no
   // roll, no expand, Escape passes through (the account tree).
   pinned?: boolean;
-  // The selected subnet's network ACL, listed as a link to its window.
+  // The selected subnet's network ACL and how many security groups it uses,
+  // each listed as a link to its window.
   networkAcl?: NetworkAcl;
-  onOpenNetworkAcl?: () => void;
+  securityGroupCount?: number;
+  onOpenSecurity?: (kind: SecurityKind, ownerId: string) => void;
 }
 
 // Property keys rendered by dedicated sections (skipped by the generic table).
 const SPECIAL_KEYS = new Set([
-  // How many groups there are to load, not a detail of the object.
+  // Shown as a link (SecuritySection).
   "securityGroupCount",
   "cidrs",
   "cidr",
@@ -54,7 +57,7 @@ const ADDRESS_SCALARS = ["publicIp", "privateIp", "isPrimary"];
 // opaque and in the theme's own colours. An object under the docked window is
 // reached by holding Alt (see-through, clicks pass to the map) or by rolling
 // the window up.
-export default function InfoPanel({ selection, paused = false, raised = false, pinned = false, networkAcl, onOpenNetworkAcl }: Props) {
+export default function InfoPanel({ selection, paused = false, raised = false, pinned = false, networkAcl, securityGroupCount, onOpenSecurity }: Props) {
   const drag = usePanelDrag(DETAIL_DOCK_W, 300, 720, "west");
   const tip = useRailTip("below");
   const [peek, setPeek] = useState(false);
@@ -247,7 +250,7 @@ export default function InfoPanel({ selection, paused = false, raised = false, p
       {showBody && (
         <div className="detail-window-body info-panel-body">
           {selection ? (
-            <PanelBody selection={selection} networkAcl={networkAcl} onOpenNetworkAcl={onOpenNetworkAcl} />
+            <PanelBody selection={selection} networkAcl={networkAcl} securityGroupCount={securityGroupCount} onOpenSecurity={onOpenSecurity} />
           ) : (
             <div className="info-empty">Click an object on the map to read its details here.</div>
           )}
@@ -317,27 +320,41 @@ function AccountSection({ account }: { account: { id: string; name: string } }) 
   );
 }
 
-function NetworkAclSection({ acl, onOpen }: { acl: NetworkAcl; onOpen?: () => void }) {
+// What guards the selected subnet. Each value opens its window.
+function SecuritySection({ id, acl, groups, onOpen }: { id: string; acl?: NetworkAcl; groups?: number; onOpen?: Props["onOpenSecurity"] }) {
+  if (!acl && !groups) return null;
   return (
     <div className="info-section">
       <table className="prop-table">
         <tbody>
-          <tr>
-            <td className="prop-key">Network ACL</td>
-            <td>
-              <button type="button" className="info-link" onClick={onOpen}>
-                {acl.name}
-              </button>{" "}
-              <span className="info-link-note">({aclKind(acl)})</span>
-            </td>
-          </tr>
+          {acl && (
+            <tr>
+              <td className="prop-key">Network ACL</td>
+              <td>
+                <button type="button" className="info-link" onClick={() => onOpen?.("acl", id)}>
+                  {acl.name}
+                </button>{" "}
+                <span className="info-link-note">({aclKind(acl)})</span>
+              </td>
+            </tr>
+          )}
+          {!!groups && (
+            <tr>
+              <td className="prop-key">Security groups</td>
+              <td>
+                <button type="button" className="info-link" onClick={() => onOpen?.("sg", id)}>
+                  {groups} in use here
+                </button>
+              </td>
+            </tr>
+          )}
         </tbody>
       </table>
     </div>
   );
 }
 
-function PanelBody({ selection, networkAcl, onOpenNetworkAcl }: Pick<Props, "selection" | "networkAcl" | "onOpenNetworkAcl">) {
+function PanelBody({ selection, networkAcl, securityGroupCount, onOpenSecurity }: Pick<Props, "selection" | "networkAcl" | "securityGroupCount" | "onOpenSecurity">) {
   if (!selection) {
     return <div className="info-empty">Select a node or link to see details.</div>;
   }
@@ -364,7 +381,7 @@ function PanelBody({ selection, networkAcl, onOpenNetworkAcl }: Pick<Props, "sel
         <WafWebAclSection node={node} />
         <ShieldTierSection node={node} />
         <NodeHighlights node={node} />
-        {networkAcl && <NetworkAclSection acl={networkAcl} onOpen={onOpenNetworkAcl} />}
+        <SecuritySection id={node.id} acl={networkAcl} groups={securityGroupCount} onOpen={onOpenSecurity} />
         <ListSections properties={node.properties} />
         <PropertyTable properties={node.properties} skip={skipKeys(node.properties, node.label)} />
         <TagsSection tags={node.properties["tags"]} name={name} />

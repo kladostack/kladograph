@@ -170,6 +170,19 @@ export interface DetailIngressGroup {
   beside?: DetailIngressKind;
 }
 
+// How much the column holds: objects in the main row, containers, and
+// whether a Shield object stands beside one.
+export interface DetailIngressColumn {
+  objects: number;
+  containers: number;
+  shields: boolean;
+}
+
+export function ingressColumnOf(groups: readonly DetailIngressGroup[]): DetailIngressColumn {
+  const main = groups.filter((g) => !g.beside);
+  return { objects: main.length, containers: new Set(main.map((g) => g.container)).size, shields: main.length < groups.length };
+}
+
 // One start of a route lit into the column.
 export interface DetailIngressStartRef {
   kind: DetailIngressStart;
