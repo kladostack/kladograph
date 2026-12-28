@@ -10,6 +10,8 @@ from __future__ import annotations
 from collector.aws.schema import ADDRESS_CONTAINER_LABELS as _AWS_ADDRESS_CONTAINER_LABELS
 from collector.aws.schema import ADDRESS_RANGE_PROPS as _AWS_ADDRESS_RANGE_PROPS
 from collector.aws.schema import NODE_ID_KEYS as _AWS_NODE_ID_KEYS
+from collector.aws.schema import ON_DEMAND_COUNTS as _AWS_ON_DEMAND_COUNTS
+from collector.aws.schema import ON_DEMAND_LABELS as _AWS_ON_DEMAND_LABELS
 from collector.aws.schema import PROVIDER as _AWS_PROVIDER
 
 # Every `provider` value the API accepts. A later provider adds its own.
@@ -29,3 +31,11 @@ ADDRESS_RANGE_PROPS: dict[str, tuple[str, ...]] = {
 
 # Labels whose range holds subnets (a subnet reservation may sit inside one).
 ADDRESS_CONTAINER_LABELS: frozenset[str] = frozenset(_AWS_ADDRESS_CONTAINER_LABELS)
+
+# Labels the graph endpoints leave out. A provider's own endpoint serves them.
+ON_DEMAND_LABELS: frozenset[str] = frozenset(_AWS_ON_DEMAND_LABELS)
+
+# (label, relationship) -> property with the number of on-demand nodes behind it.
+ON_DEMAND_COUNTS: dict[tuple[str, str], str] = {
+    **_AWS_ON_DEMAND_COUNTS,
+}

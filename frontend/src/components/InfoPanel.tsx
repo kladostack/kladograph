@@ -24,6 +24,8 @@ interface Props {
 
 // Property keys rendered by dedicated sections (skipped by the generic table).
 const SPECIAL_KEYS = new Set([
+  // How many groups there are to load, not a detail of the object.
+  "securityGroupCount",
   "cidrs",
   "cidr",
   "routes",

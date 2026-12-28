@@ -86,6 +86,35 @@ def _pick(value: Any, spec: Any) -> Any:
     return {key: _pick(value[key], inner) for key, inner in spec.items() if key in value}
 
 
+# Start of an interface's description -> the service that made it. AWS writes it,
+# and only this start is kept: the rest can name the user's own resources.
+INTERFACE_SERVICES: dict[str, str] = {
+    "ELB ": "Load balancer",
+    "RDSNetworkInterface": "RDS",
+    "ElastiCache": "ElastiCache",
+    "AWS Lambda VPC ENI": "Lambda",
+    "EFS mount target": "EFS",
+    "VPC Endpoint Interface": "VPC endpoint",
+    "Amazon EKS": "EKS",
+    "DMSNetworkInterface": "DMS",
+    "RedshiftNetworkInterface": "Redshift",
+}
+
+
+def _service_start(value: Any) -> str | None:
+    return next((p for p in INTERFACE_SERVICES if isinstance(value, str) and value.startswith(p)), None)
+
+
+_SG_RULE = {
+    "IpProtocol": True,
+    "FromPort": True,
+    "ToPort": True,
+    "IpRanges": [{"CidrIp": True, "Description": True}],
+    "Ipv6Ranges": [{"CidrIpv6": True, "Description": True}],
+    "PrefixListIds": [{"PrefixListId": True, "Description": True}],
+    "UserIdGroupPairs": [{"GroupId": True, "UserId": True, "PeeringStatus": True, "Description": True}],
+}
+
 _WAF_RULE = {
     "Name": True,
     "Priority": True,
@@ -165,7 +194,36 @@ KEEP: dict[str, dict[str, Any]] = {
     "ApiGatewayVpcLink": {"id": True, "targetArns": True},
     # Only what links a private API to its VPC. Never the endpoint policy.
     "VpcEndpoint": {"VpcEndpointId": True, "VpcId": True, "VpcEndpointType": True, "ServiceName": True},
-    # The rule entries are the one stored rule content (COLLECT_SECURITY_RULES).
+    # ACL entries and security group rules are the one stored rule content
+    # (COLLECT_SECURITY_RULES).
+    "SecurityGroup": {
+        "GroupId": True,
+        "GroupName": True,
+        "Description": True,
+        "VpcId": True,
+        "OwnerId": True,
+        "Tags": True,
+        "IpPermissions": [_SG_RULE],
+        "IpPermissionsEgress": [_SG_RULE],
+    },
+    "SecurityGroupVpcAssociation": {"GroupId": True, "VpcId": True, "State": True},
+    # Read only to link a subnet to its groups. Addresses, names, and tags stay out.
+    "NetworkInterface": {
+        "NetworkInterfaceId": True,
+        "SubnetId": True,
+        "InterfaceType": True,
+        "Description": _service_start,
+        "Attachment": {"InstanceId": bool},
+        "Groups": [{"GroupId": True}],
+    },
+    "PrefixList": {
+        "PrefixListId": True,
+        "PrefixListName": True,
+        "AddressFamily": True,
+        "OwnerId": True,
+        "Tags": True,
+    },
+    "PrefixListEntries": {"PrefixListId": True, "Entries": [{"Cidr": True, "Description": True}]},
     "NetworkAcl": {
         "NetworkAclId": True,
         "VpcId": True,

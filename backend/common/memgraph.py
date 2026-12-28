@@ -124,11 +124,11 @@ def _drop_unregistered_constraints() -> None:
 
 
 def bootstrap_schema() -> None:
-    """Create uniqueness constraints for every node id property.
+    """Create a uniqueness constraint and an index for every node id property.
 
-    Memgraph creates a matching index alongside a uniqueness constraint, which
-    keeps the ``MERGE`` upserts in the writer fast and idempotent. This is safe
-    to run repeatedly.
+    The constraint makes the ``MERGE`` upserts in the writer idempotent. It does
+    not create an index in Memgraph, so without one every upsert and every lookup
+    by id reads all nodes of the label. This is safe to run repeatedly.
     """
     # These id properties used to be unique. A shared resource keeps the same
     # provider id in every account, so the unique key is now `nodeId`
@@ -156,6 +156,10 @@ def bootstrap_schema() -> None:
             run_autocommit(query)
         except Exception as exc:  # noqa: BLE001 - constraint may already exist
             logger.debug("Constraint for %s.%s not created: %s", label, id_key, exc)
+        try:
+            run_autocommit(f"CREATE INDEX ON :{label}({id_key})")
+        except Exception as exc:  # noqa: BLE001 - index may already exist
+            logger.debug("Index for %s.%s not created: %s", label, id_key, exc)
     # User settings, not topology, so not in NODE_ID_KEYS.
     for label in sorted(_EXTRA_CONSTRAINT_LABELS):
         try:

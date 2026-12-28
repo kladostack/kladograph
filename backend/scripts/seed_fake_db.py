@@ -32,7 +32,7 @@ def main() -> int:
     p.add_argument("--wipe", action="store_true", help="confirm that every node in that database is deleted")
     p.add_argument("--seed", type=int, default=42, help="generator seed; the same seed gives the same accounts")
     p.add_argument("--wait", type=float, default=60, help="seconds to wait for the database to answer")
-    p.add_argument("--security-rules", action="store_true", help="also load the network ACLs (COLLECT_SECURITY_RULES)")
+    p.add_argument("--security-rules", action="store_true", help="also load network ACLs and security groups (COLLECT_SECURITY_RULES)")
     a = p.parse_args()
     if not a.wipe:
         p.error("--wipe is required: this deletes everything in the database at --uri")

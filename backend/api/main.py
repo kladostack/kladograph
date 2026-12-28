@@ -10,6 +10,7 @@ Endpoints:
     GET /stream          - SSE stream that emits an event whenever the graph changes
     /filters             - user-defined account filters, read (see api/filters.py)
     /ipam/pools          - user-defined IP address pools, read (see api/ipam.py)
+    /aws/...             - reads for one VPC at a time (see api/aws.py)
     GET /collector/status - accounts and owners the last cycle could not collect, and alerts
     /settings/...        - settings writes and the access probe
 """
@@ -24,6 +25,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sse_starlette.sse import EventSourceResponse
 
+from api.aws import router as aws_router
 from api.collector import router as collector_router
 from api.collector import settings_router as collector_settings_router
 from api.filters import router as filters_router
@@ -37,7 +39,7 @@ from common.collector_status import LABEL as STATUS_LABEL
 from common.ipam_pools import LABEL as POOL_LABEL
 from common.ipam_reservations import LABEL as RESERVATION_LABEL
 from common.config import get_settings
-from common.schema import NODE_ID_KEYS
+from common.schema import NODE_ID_KEYS, ON_DEMAND_COUNTS, ON_DEMAND_LABELS
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +68,7 @@ app.include_router(settings_router)
 app.include_router(ipam_router)
 app.include_router(ipam_settings_router)
 app.include_router(collector_router)
+app.include_router(aws_router)
 app.include_router(collector_settings_router)
 
 # WHERE fragment matching a node by any of its possible id properties.
@@ -75,6 +78,24 @@ _ID_MATCH = " OR ".join(f"n.{key} = $id" for key in set(NODE_ID_KEYS.values()))
 # to the only provider stored today, so a missing value matches the filter.
 def _provider_clause(alias: str) -> str:
     return f"({alias}.provider IS NULL OR {alias}.provider = $provider)"
+
+
+def _served_clause(alias: str) -> str:
+    """Leaves out the labels a provider's own endpoint serves."""
+    return " AND ".join(f"NOT {alias}:{label}" for label in sorted(ON_DEMAND_LABELS))
+
+
+def _on_demand_counts(provider: str) -> dict[tuple[str, str], dict[str, int]]:
+    """(label, node id) -> the counts that stand in for the nodes left out."""
+    counts: dict[tuple[str, str], dict[str, int]] = {}
+    for (label, rel_type), prop in ON_DEMAND_COUNTS.items():
+        for row in memgraph.run_read(
+            f"MATCH (n:{label})-[r:{rel_type}]->() WHERE {_provider_clause('n')} "
+            f"RETURN n.{NODE_ID_KEYS[label]} AS id, count(r) AS c",
+            provider=provider,
+        ):
+            counts.setdefault((label, row["id"]), {})[prop] = row["c"]
+    return counts
 
 
 def _primary_label(labels: list[str]) -> str | None:
@@ -133,13 +154,13 @@ def health() -> dict[str, str]:
 def get_graph(provider: Provider = "aws") -> dict[str, list]:
     node_rows = memgraph.run_read(
         f"MATCH (n) WHERE NOT n:_Meta AND NOT n:{FILTER_LABEL} AND NOT n:{POOL_LABEL} AND NOT n:{RESERVATION_LABEL} AND NOT n:{STATUS_LABEL} AND "
-        f"{_provider_clause('n')} "
+        f"{_served_clause('n')} AND {_provider_clause('n')} "
         "RETURN labels(n) AS labels, properties(n) AS props",
         provider=provider,
     )
     edge_rows = memgraph.run_read(
         "MATCH (a)-[r]->(b) WHERE NOT a:_Meta AND NOT b:_Meta AND "
-        f"{_provider_clause('a')} AND {_provider_clause('b')} AND {_provider_clause('r')} "
+        f"{_served_clause('a')} AND {_served_clause('b')} AND {_provider_clause('a')} AND {_provider_clause('b')} AND {_provider_clause('r')} "
         "RETURN type(r) AS type, properties(r) AS props, "
         "labels(a) AS alabels, properties(a) AS aprops, "
         "labels(b) AS blabels, properties(b) AS bprops",
@@ -147,6 +168,9 @@ def get_graph(provider: Provider = "aws") -> dict[str, list]:
     )
 
     nodes = [n for row in node_rows if (n := _to_node(row["labels"], row["props"]))]
+    counts = _on_demand_counts(provider)
+    for node in nodes:
+        node["properties"].update(counts.get((node["label"], node["id"]), {}))
     edges = [
         e
         for row in edge_rows
@@ -162,8 +186,8 @@ def get_graph(provider: Provider = "aws") -> dict[str, list]:
 @app.get("/expand/{node_id}")
 def expand(node_id: str, provider: Provider = "aws") -> dict[str, list]:
     rows = memgraph.run_read(
-        f"MATCH (n) WHERE ({_ID_MATCH}) AND {_provider_clause('n')} "
-        f"MATCH (n)-[r]-(m) WHERE NOT m:_Meta AND NOT m:{FILTER_LABEL} AND NOT m:{POOL_LABEL} AND NOT m:{RESERVATION_LABEL} AND NOT m:{STATUS_LABEL} AND {_provider_clause('m')} AND {_provider_clause('r')} "
+        f"MATCH (n) WHERE ({_ID_MATCH}) AND {_served_clause('n')} AND {_provider_clause('n')} "
+        f"MATCH (n)-[r]-(m) WHERE NOT m:_Meta AND NOT m:{FILTER_LABEL} AND NOT m:{POOL_LABEL} AND NOT m:{RESERVATION_LABEL} AND NOT m:{STATUS_LABEL} AND {_served_clause('m')} AND {_provider_clause('m')} AND {_provider_clause('r')} "
         "RETURN labels(n) AS nlabels, properties(n) AS nprops, "
         "type(r) AS type, properties(r) AS rprops, startNode(r) = n AS outgoing, "
         "labels(m) AS mlabels, properties(m) AS mprops",
@@ -173,7 +197,7 @@ def expand(node_id: str, provider: Provider = "aws") -> dict[str, list]:
     if not rows:
         # Node exists but has no neighbors, or does not exist at all.
         exists = memgraph.run_read(
-            f"MATCH (n) WHERE ({_ID_MATCH}) AND {_provider_clause('n')} RETURN count(n) AS c",
+            f"MATCH (n) WHERE ({_ID_MATCH}) AND {_served_clause('n')} AND {_provider_clause('n')} RETURN count(n) AS c",
             id=node_id,
             provider=provider,
         )

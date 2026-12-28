@@ -21,6 +21,7 @@ from common.topology import Topology
 
 from . import permissions as part
 from . import schema
+from . import security_groups as sg
 from .sample_fields import is_sensitive_name, is_sensitive_value
 
 logger = logging.getLogger(__name__)
@@ -428,13 +429,7 @@ def _collect_region(
     with _part(topo, part.SUBNETS, region):
         _collect_subnets(ec2, region, account_id, topo, routing, assoc_by_vpc, pcx_index, sink)
     if get_settings().collect_security_rules:
-        # Detail on subnets the scan already has: a failure must not skip the rest.
-        try:
-            with _part(topo, part.NETWORK_ACLS, region):
-                _collect_network_acls(ec2, region, account_id, topo, sink)
-        except Exception:  # noqa: BLE001 - the region goes on without its ACLs
-            logger.exception("Failed to collect network ACLs in %s", region)
-            topo.mark_incomplete(f"network acls {region}")
+        _collect_security_rules(ec2, region, account_id, topo, sink)
     with _part(topo, part.VPC_PEERINGS, region):
         _collect_vpc_peerings(topo, pcx_index)
     owned_tgw_ids: list[str] = []
@@ -938,6 +933,173 @@ def _collect_transit_gateway_peerings(
         topo.add_edge(schema.REL_PEERS_WITH, "TransitGateway", req_node, "TransitGateway", acc_node)
 
 
+def _collect_security_rules(ec2, region: str, account_id: str, topo: Topology, sink: Any = None) -> None:
+    """Network ACLs, security groups, and prefix lists, each on its own.
+
+    They are detail on what the scan already has: a failure must not skip the rest.
+    """
+    prefix_lists: set[str] = set()
+    for name, collect_part in (
+        (part.NETWORK_ACLS, lambda: _collect_network_acls(ec2, region, account_id, topo, sink)),
+        (
+            part.SECURITY_GROUPS,
+            lambda: prefix_lists.update(_collect_security_groups(ec2, region, account_id, topo, sink)),
+        ),
+        (part.SECURITY_GROUP_VPCS, lambda: _collect_security_group_vpcs(ec2, region, account_id, topo, sink)),
+        (part.NETWORK_INTERFACES, lambda: _collect_security_group_use(ec2, region, account_id, topo, sink)),
+        (part.PREFIX_LISTS, lambda: _collect_prefix_lists(ec2, region, account_id, prefix_lists, topo, sink)),
+    ):
+        try:
+            with _part(topo, name, region):
+                collect_part()
+        except Exception:  # noqa: BLE001 - the region goes on without this part
+            logger.exception("Failed to collect %s in %s", name, region)
+            topo.mark_incomplete(f"{name} {region}")
+
+
+def _collect_security_groups(
+    ec2, region: str, account_id: str, topo: Topology, sink: Any = None
+) -> set[str]:
+    """Every group with its rules. Returns the ids of the prefix lists they name."""
+    groups = _paginate(ec2, "describe_security_groups", "SecurityGroups")
+    seen = {group.get("GroupId") for group in groups}
+    prefix_lists: set[str] = set()
+
+    def group_key(pair: dict[str, Any]) -> str:
+        # A group this account can see has its own node here. Any other one is
+        # its owner's, and stays an id when that account is not collected.
+        group_id = pair["GroupId"]
+        return _view_key(account_id if group_id in seen else pair.get("UserId") or account_id, group_id)
+
+    for group in groups:
+        group_id = group.get("GroupId")
+        _record(sink, "SecurityGroup", group_id, region, group)
+        if not group_id:
+            continue
+        node_id = _view_key(account_id, group_id)
+        ingress = sg.rule_rows(group.get("IpPermissions"), group_key, _stored)
+        egress = sg.rule_rows(group.get("IpPermissionsEgress"), group_key, _stored)
+        topo.add_node(
+            "SecurityGroup",
+            node_id,
+            groupId=group_id,
+            name=_stored(group.get("GroupName")),
+            description=_stored(group.get("Description")),
+            vpcId=_stored(group.get("VpcId")),
+            ownerAccountId=_stored(group.get("OwnerId")),
+            accountId=account_id,
+            region=region,
+            # Written when empty too: a write merges, so the last removed rule
+            # would stay otherwise.
+            ingress=ingress,
+            egress=egress,
+            tags=_tags(group.get("Tags")),
+        )
+        if group.get("VpcId"):
+            topo.add_edge(
+                schema.REL_HAS_SECURITY_GROUP, "Vpc", _view_key(account_id, group["VpcId"]), "SecurityGroup", node_id
+            )
+        for peer, traffic in sg.references(ingress, egress, "groupNodeId").items():
+            topo.add_edge(schema.REL_REFERENCES, "SecurityGroup", node_id, "SecurityGroup", peer, **traffic)
+        for prefix_list, traffic in sg.references(ingress, egress, "prefixListId").items():
+            prefix_lists.add(prefix_list)
+            topo.add_edge(
+                schema.REL_REFERENCES,
+                "SecurityGroup",
+                node_id,
+                "PrefixList",
+                _view_key(account_id, prefix_list),
+                **traffic,
+            )
+    return prefix_lists
+
+
+def _collect_security_group_vpcs(
+    ec2, region: str, account_id: str, topo: Topology, sink: Any = None
+) -> None:
+    """The other VPCs a group is associated with."""
+    for item in _paginate(ec2, "describe_security_group_vpc_associations", "SecurityGroupVpcAssociations"):
+        group_id, vpc_id = item.get("GroupId"), item.get("VpcId")
+        if not group_id or not vpc_id:
+            continue
+        _record(sink, "SecurityGroupVpcAssociation", f"{group_id}-{vpc_id}", region, item)
+        if item.get("State") == "associated":
+            topo.add_edge(
+                schema.REL_HAS_SECURITY_GROUP,
+                "Vpc",
+                _view_key(account_id, vpc_id),
+                "SecurityGroup",
+                _view_key(account_id, group_id),
+            )
+
+
+def _collect_security_group_use(
+    ec2, region: str, account_id: str, topo: Topology, sink: Any = None
+) -> None:
+    """Which groups each subnet uses. The interfaces themselves are not stored."""
+    enis = _paginate(ec2, "describe_network_interfaces", "NetworkInterfaces")
+    for eni in enis:
+        _record(sink, "NetworkInterface", eni.get("NetworkInterfaceId"), region, eni)
+    for (subnet_id, group_id), counts in sg.interface_counts(enis).items():
+        topo.add_edge(
+            schema.REL_USES_SECURITY_GROUP,
+            "Subnet",
+            _view_key(account_id, subnet_id),
+            "SecurityGroup",
+            _view_key(account_id, group_id),
+            interfaces=sum(counts.values()),
+            kinds=sg.counts_text(counts),
+        )
+
+
+def _collect_prefix_lists(
+    ec2, region: str, account_id: str, wanted: set[str], topo: Topology, sink: Any = None
+) -> None:
+    """The prefix lists that a security group rule names, with their ranges."""
+    if not wanted:
+        return
+    for item in _paginate(ec2, "describe_managed_prefix_lists", "PrefixLists"):
+        list_id = item.get("PrefixListId")
+        if list_id not in wanted:
+            continue
+        _record(sink, "PrefixList", list_id, region, item)
+        contents: dict[str, Any] = {}
+        try:
+            entries = _paginate(ec2, "get_managed_prefix_list_entries", "Entries", PrefixListId=list_id)
+            _record(sink, "PrefixListEntries", list_id, region, {"PrefixListId": list_id, "Entries": entries})
+            contents = {
+                "entryCount": len(entries),
+                # Of the whole list, before the cut.
+                "openToInternet": any(entry.get("Cidr") in sg.ANYWHERE for entry in entries),
+                "ranges": [
+                    {
+                        key: value
+                        for key, value in (
+                            ("cidr", entry.get("Cidr")),
+                            ("description", _stored(entry.get("Description"))),
+                        )
+                        if value is not None
+                    }
+                    for entry in entries[: sg.MAX_RANGES]
+                ],
+            }
+        except Exception as exc:  # noqa: BLE001 - the list keeps its name without its ranges
+            _detail_failed(topo, exc, f"prefix list entries {region}")
+        topo.add_node(
+            "PrefixList",
+            _view_key(account_id, list_id),
+            prefixListId=list_id,
+            name=_stored(item.get("PrefixListName")),
+            addressFamily=_stored(item.get("AddressFamily")),
+            ownerAccountId=_stored(item.get("OwnerId")),
+            kind=sg.prefix_list_kind(item.get("OwnerId"), account_id),
+            accountId=account_id,
+            region=region,
+            tags=_tags(item.get("Tags")),
+            **contents,
+        )
+
+
 def _network_acl_entry(entry: dict[str, Any]) -> dict[str, Any]:
     """One rule as a flat row, only with the fields it has."""
     ports = entry.get("PortRange") or {}
@@ -1196,6 +1358,16 @@ def _collect_load_balancers(
         )
         topo.add_edge(schema.REL_CONTAINS, "Account", account_id, "LoadBalancer", arn)
         topo.add_edge(schema.REL_IN_REGION, "LoadBalancer", arn, "Region", region)
+
+        if get_settings().collect_security_rules:
+            for group_id in lb.get("SecurityGroups") or []:
+                topo.add_edge(
+                    schema.REL_USES_SECURITY_GROUP,
+                    "LoadBalancer",
+                    arn,
+                    "SecurityGroup",
+                    _view_key(account_id, group_id),
+                )
 
         vpc_id = lb.get("VpcId")
         if vpc_id and _has_node(topo, "Vpc", _view_key(account_id, vpc_id)):

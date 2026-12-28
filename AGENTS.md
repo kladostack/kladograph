@@ -80,9 +80,9 @@ device configuration.
 
 This is a network map. It stores what a resource is, its state, and what it
 connects to. It never stores how a rule, a policy, or an authentication
-works. The one exception is the rule entries of a network ACL, and only while
-`COLLECT_SECURITY_RULES` is on. WAF rules, policies, and authentication stay
-out in every case.
+works. The one exception is the rules of a network ACL or a security group, and
+only while `COLLECT_SECURITY_RULES` is on. WAF rules, policies, and
+authentication stay out in every case.
 
 - A resource that can carry sensitive data is filtered by a KEEP-LIST before
   anything is written, never by a list of fields to remove. A field is added
@@ -102,6 +102,9 @@ AWS:
 | API Gateway | id, name, description, protocol, endpoint type and URL, VPC endpoint ids (a private API's VPC), stage name, route key, method and path, integration target (connection type, link id, URI without login or query string) | resource policy, authorizers, authorization type, API keys, stage variables, log and method settings, integration headers, mappings, credentials, a login or query string in a URI |
 | VPC endpoint | id, VPC id, type, service name (read only to link a private API to its VPC) | the endpoint policy, DNS entries, every other field |
 | Network ACL (only with `COLLECT_SECURITY_RULES`) | id, name, default flag, VPC id, owner account, tags, subnets that use it; each entry's rule number, action, direction, protocol, port range, ICMP type and code, IPv4 or IPv6 range | every other field; nothing at all while the flag is off |
+| Security group (only with `COLLECT_SECURITY_RULES`) | id, name, description, VPC ids, owner account, tags; each rule's protocol, port range, description, and its one peer: IPv4 or IPv6 range, prefix list id, or group id with its account and peering status | every other field; nothing at all while the flag is off |
+| Managed prefix list (only with `COLLECT_SECURITY_RULES`, only when a rule names it) | id, name, address family, owner account, tags, number of ranges, whether it holds an all-addresses range, the first 1,000 ranges with their descriptions | every other field; nothing at all while the flag is off |
+| Network interface (only with `COLLECT_SECURITY_RULES`; read in memory, never in the database) | per subnet and group, how many interfaces of each kind. A sample file holds the interface id, type, subnet id, group ids, the service that made it, and whether an instance uses it | addresses, DNS names, MAC address, instance id, tags, the rest of the description, every other field |
 | Load balancer | the load balancer object and its links | listeners and listener rules (not collected), any secret-named field or secret-shaped value |
 | Shield | subscription status and dates, protection id, name, protected resource, automatic response status | any secret-named field or secret-shaped value |
 | Direct Connect connection or LAG (not collected yet; KEEP-list, never plain) | id, name, state, location, bandwidth, owner account, region, LAG id, VLAN, tags | `macSecKeys` (MACsec CKN and secret ARN), `encryptionMode`, LOA content, every other field |

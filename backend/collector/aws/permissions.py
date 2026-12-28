@@ -52,6 +52,11 @@ ACTIONS: dict[str, str] = {
 # its own, in deploy/iam/read-only-role-security-rules.json.
 SECURITY_RULE_ACTIONS: dict[str, str] = {
     "DescribeNetworkAcls": "ec2:DescribeNetworkAcls",
+    "DescribeSecurityGroups": "ec2:DescribeSecurityGroups",
+    "DescribeSecurityGroupVpcAssociations": "ec2:DescribeSecurityGroupVpcAssociations",
+    "DescribeNetworkInterfaces": "ec2:DescribeNetworkInterfaces",
+    "DescribeManagedPrefixLists": "ec2:DescribeManagedPrefixLists",
+    "GetManagedPrefixListEntries": "ec2:GetManagedPrefixListEntries",
 }
 
 # The parts of a scan.
@@ -68,6 +73,10 @@ ZONES = "availability-zones"
 VPCS = "vpcs"
 SUBNETS = "subnets"
 NETWORK_ACLS = "network-acls"
+SECURITY_GROUPS = "security-groups"
+SECURITY_GROUP_VPCS = "security-group-vpcs"
+NETWORK_INTERFACES = "network-interfaces"
+PREFIX_LISTS = "prefix-lists"
 INTERNET_GATEWAYS = "internet-gateways"
 NAT_GATEWAYS = "nat-gateways"
 VPN_GATEWAYS = "vpn-gateways"
@@ -93,6 +102,8 @@ KEPT_WITH: dict[str, tuple[str, ...]] = {
     SUBNETS: (LOAD_BALANCERS,),
     LOAD_BALANCERS: (REST_APIS, HTTP_APIS, WAF, SHIELD),
     REST_APIS: (WAF,),
+    # Only the prefix lists that a rule names are read.
+    SECURITY_GROUPS: (PREFIX_LISTS,),
     CLOUDFRONT: (SHIELD,),
 }
 
