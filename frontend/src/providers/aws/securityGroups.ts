@@ -31,7 +31,9 @@ export interface SecurityGroup {
   // False: a group of another VPC, one rule away.
   inVpc: boolean;
   openToInternet: boolean;
-  subnets: { id: string; interfaces: Record<string, number> }[];
+  // The interfaces that use it in each subnet. `name` is the name or id of the
+  // resource behind one, absent when AWS gives none.
+  subnets: { id: string; users: { id: string; kind: string; name?: string }[] }[];
   loadBalancers: { id: string; name?: string }[];
 }
 
@@ -108,14 +110,29 @@ export function subnetsByVpc(graph: Graph): Map<string, AclSubnet[]> {
 
 export const groupName = (g: SecurityGroup): string => g.name || g.groupId;
 
-// What uses the group, by kind, over every subnet. Most first.
-export function usedBy(g: SecurityGroup): [kind: string, count: number][] {
-  const sum = new Map<string, number>();
-  for (const s of g.subnets) for (const [kind, n] of Object.entries(s.interfaces)) sum.set(kind, (sum.get(kind) ?? 0) + n);
-  return [...sum].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+export interface GroupUser {
+  key: string;
+  kind: string;
+  name: string;
 }
-export const interfaceCount = (g: SecurityGroup): number => usedBy(g).reduce((n, [, count]) => n + count, 0);
-export const inUse = (g: SecurityGroup): boolean => interfaceCount(g) > 0 || g.loadBalancers.length > 0;
+const LOAD_BALANCER = "Load balancer";
+const USERS = new WeakMap<SecurityGroup, GroupUser[]>();
+
+// What uses the group, by kind and name. A resource with an interface in each
+// of several subnets counts once. One with no name goes by its interface.
+export function usersOf(g: SecurityGroup): GroupUser[] {
+  const known = USERS.get(g);
+  if (known) return known;
+  const found = new Map<string, GroupUser>();
+  const add = (kind: string, name: string) => found.set(`${kind}|${name}`, { key: `${kind}|${name}`, kind, name });
+  for (const s of g.subnets) for (const u of s.users) add(u.kind, u.name ?? u.id);
+  // Also a load balancer whose interfaces could not be read.
+  for (const lb of g.loadBalancers) add(LOAD_BALANCER, lb.name ?? lb.id);
+  const users = [...found.values()].sort((a, b) => NAMES.compare(a.kind, b.kind) || NAMES.compare(a.name, b.name));
+  USERS.set(g, users);
+  return users;
+}
+export const inUse = (g: SecurityGroup): boolean => usersOf(g).length > 0;
 
 export type SecurityFilter = "all" | "used" | "unused" | "open";
 // `inSubnet`: also offered while the window is on one subnet, where every group is in use.
@@ -420,7 +437,7 @@ export function searchSecurityGroups(index: SecurityIndex, input: string): Secur
 
 // The groups in scope, most used first.
 export function groupsInScope(answer: SecurityGroupsAnswer, subnetId: string | null): SecurityGroup[] {
-  const used = new Map(answer.groups.map((g) => [g.nodeId, interfaceCount(g)]));
+  const used = new Map(answer.groups.map((g) => [g.nodeId, usersOf(g).length]));
   return answer.groups
     .filter((g) => (subnetId ? g.subnets.some((s) => s.id === subnetId) : g.inVpc))
     .sort((a, b) => used.get(b.nodeId)! - used.get(a.nodeId)! || NAMES.compare(groupName(a), groupName(b)));

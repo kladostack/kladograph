@@ -5,10 +5,8 @@ import {
   byName,
   countText,
   groupName,
-  interfaceCount,
-  inUse,
   shortSubnetNames,
-  usedBy,
+  usersOf,
   type GroupChain,
   type PeerCard,
   type RuleLine,
@@ -160,9 +158,7 @@ export default function SecurityChain({ chain, palette, subnets, allSubnets, cam
 }
 
 function Centre({ group, self, notIn, subnets, allSubnets, palette }: { group: SecurityGroup; self: string[] } & Pick<Props, "notIn" | "subnets" | "allSubnets" | "palette">) {
-  const used = usedBy(group);
-  const total = interfaceCount(group);
-  const balancers = group.loadBalancers.length;
+  const users = usersOf(group);
   // Both lists are closed at first, and one is open at a time. The box then
   // keeps its size, however widely the group is used.
   const [openList, setOpenList] = useState<UsedKind | null>(null);
@@ -170,7 +166,6 @@ function Centre({ group, self, notIn, subnets, allSubnets, palette }: { group: S
   // A group one step away can be in another VPC, where these names do not apply.
   const short = useMemo(() => shortSubnetNames(subnets, group.region), [subnets, group.region]);
   const homes = group.subnets.flatMap((s) => allSubnets.get(s.id) ?? []).sort(byName);
-  const names = group.loadBalancers.map((lb) => <em key={lb.id}>{lb.name ?? lb.id}</em>);
   return (
     <div className="sg-centre">
       <div className="sg-centre-name">
@@ -193,23 +188,16 @@ function Centre({ group, self, notIn, subnets, allSubnets, palette }: { group: S
       )}
       <div className="sg-used">
         <h4>Used by</h4>
-        {!inUse(group) && <div>Nothing. No network interface has this group.</div>}
-        {inUse(group) && (
-          <UsedList what={total > 0 ? plural(total, "interface") : plural(balancers, "load balancer")} {...list("interfaces")}>
-            <ul className="sg-kinds">
-              {used.map(([kind, n]) => (
-                <li key={kind}>
-                  <span>{kind}</span>
-                  <b>{countText(n)}</b>
-                  {kind === LOAD_BALANCER && names}
+        {users.length === 0 && <div>Nothing. No network interface has this group.</div>}
+        {users.length > 0 && (
+          <UsedList what={plural(users.length, "resource")} {...list("resources")}>
+            <ul className="sg-users">
+              {users.map((u) => (
+                <li key={u.key}>
+                  <code>{u.name}</code>
+                  <span>{u.kind}</span>
                 </li>
               ))}
-              {balancers > 0 && !used.some(([kind]) => kind === LOAD_BALANCER) && (
-                <li>
-                  <span>{LOAD_BALANCER}</span>
-                  {names}
-                </li>
-              )}
             </ul>
           </UsedList>
         )}
@@ -229,9 +217,7 @@ function Centre({ group, self, notIn, subnets, allSubnets, palette }: { group: S
   );
 }
 
-type UsedKind = "interfaces" | "subnets";
-// The kind the API gives a load balancer's interfaces.
-const LOAD_BALANCER = "Load balancer";
+type UsedKind = "resources" | "subnets";
 const plural = (n: number, noun: string) => `${countText(n)} ${noun}${n === 1 ? "" : "s"}`;
 
 // One total of the group's use, with its list behind it.

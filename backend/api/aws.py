@@ -27,10 +27,10 @@ def _clean(props: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in props.items() if not k.startswith("_")}
 
 
-def _kinds(text: str | None) -> dict[str, int]:
-    """``EC2:3,Lambda:1`` as a map."""
-    pairs = (part.rsplit(":", 1) for part in (text or "").split(",") if part)
-    return {kind: int(count) for kind, count in pairs}
+def _users(text: str | None) -> list[dict[str, str]]:
+    """``<interface id>|<kind>|<name>,...`` as maps. ``name`` is left out when AWS gives none."""
+    rows = (dict(zip(("id", "kind", "name"), part.split("|", 2))) for part in (text or "").split(",") if part)
+    return [{key: value for key, value in row.items() if value} for row in rows]
 
 
 def _is_open(group: dict[str, Any], open_lists: set[str]) -> bool:
@@ -69,7 +69,7 @@ def security_groups(vpc: str) -> dict[str, Any]:
     )
     subnets = memgraph.run_read(
         "UNWIND $ids AS id MATCH (s:Subnet)-[r:USES_SECURITY_GROUP]->(:SecurityGroup {nodeId: id}) "
-        "RETURN id, s.nodeId AS subnet, r.kinds AS kinds",
+        "RETURN id, s.nodeId AS subnet, r.users AS users",
         ids=ids,
     )
     balancers = memgraph.run_read(
@@ -105,7 +105,7 @@ def security_groups(vpc: str) -> dict[str, Any]:
             "loadBalancers": [],
         }
     for row in subnets:
-        groups[row["id"]]["subnets"].append({"id": row["subnet"], "interfaces": _kinds(row["kinds"])})
+        groups[row["id"]]["subnets"].append({"id": row["subnet"], "users": _users(row["users"])})
     for row in balancers:
         groups[row["id"]]["loadBalancers"].append({"id": row["lb"], "name": row["name"]})
     return {

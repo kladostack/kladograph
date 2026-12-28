@@ -121,7 +121,7 @@ REL_HAS_NETWORK_ACL = "HAS_NETWORK_ACL"
 REL_USES_NETWORK_ACL = "USES_NETWORK_ACL"
 # A group's own VPC, and any other VPC it is associated with.
 REL_HAS_SECURITY_GROUP = "HAS_SECURITY_GROUP"
-# Subnet: through its network interfaces, with their count by kind.
+# Subnet: through its network interfaces, with what each belongs to (`users`).
 REL_USES_SECURITY_GROUP = "USES_SECURITY_GROUP"
 # A rule that names another group or a prefix list, with the traffic each way.
 REL_REFERENCES = "REFERENCES"

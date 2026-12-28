@@ -1651,7 +1651,7 @@ select {
 /* NetworkAclWindow and SecurityGroupsWindow: the ingress map's frame. In the
    first: left, the ACL and the subnets that use it. Right, its ingress and
    egress rules side by side. */
-.imap:is(.acl-window, .sg-window) {
+.imap.acl-window {
   top: calc(50% + 13px);
   height: min(940px, calc(100% - 160px));
 }
@@ -1847,8 +1847,15 @@ select {
    --sg-* colours from the board palette. */
 .sg-window {
   /* The rule tables' height. The Back and Forward strip sits on top of it. */
-  --sg-under-h: max(32%, 150px);
+  --sg-under-h: max(40%, 150px);
   --sg-nav-h: 60px;
+}
+
+/* From just under the toolbar to the bottom of the screen: the rule tables
+   need the height. */
+.imap.sg-window {
+  top: calc(50% + 22px);
+  height: min(1200px, calc(100% - 68px));
 }
 
 .sg-state {
@@ -2388,24 +2395,28 @@ select {
   background: var(--sg-public);
 }
 
-.sg-kinds {
+.sg-users {
   margin: 0;
   padding: 4px 0 0;
   list-style: none;
 }
 
-.sg-kinds li {
-  display: grid;
-  grid-template-columns: 1fr auto;
+.sg-users li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
   padding: 3px 6px;
+  font-size: 12px;
 }
 
-.sg-kinds em {
-  grid-column: 1 / -1;
-  padding-left: 12px;
-  font-style: normal;
-  color: var(--muted);
+.sg-users code {
+  min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.sg-users span {
+  flex-shrink: 0;
+  color: var(--muted);
 }
 
 .sg-used-list {

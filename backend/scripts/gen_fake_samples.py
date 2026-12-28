@@ -19,6 +19,7 @@ VPCs are /24, subnets /27, all inside 172.16.0.0/16 (EU), 172.17.0.0/16 (US) and
 from __future__ import annotations
 
 import argparse
+import hashlib
 import ipaddress
 import json
 import random
@@ -782,6 +783,8 @@ class Builder:
         private, data = vpc.tier("private"), vpc.tier("data") or vpc.tier("private")
 
         def eni(subnet: Subnet, *used: str, kind: str = "interface", text: str = "", instance: bool = False) -> None:
+            if kind == "lambda":
+                text += "-00000000-0000-4000-8000-000000000000"
             eni_id = self.g.aws_id("eni")
             acct.add("NetworkInterface", eni_id, vpc.region, {
                 "NetworkInterfaceId": eni_id, "SubnetId": subnet.id, "VpcId": vpc.id, "InterfaceType": kind,
@@ -792,11 +795,17 @@ class Builder:
             for i, name in enumerate(["web"] * 4 + ["app"] * 5 + ["etcd"] * 3 + ["partner-api", "monitoring"] + [worker] * 8):
                 eni(private[i % len(private)], name, instance=True)
             for i in range(3):
-                eni(private[i % len(private)], "app", kind="lambda", text="AWS Lambda VPC ENI-example")
-                eni(data[i % len(data)], "cache", text="ElastiCache example")
-            eni(private[0], "report-export", kind="lambda", text="AWS Lambda VPC ENI-export")
+                eni(private[i % len(private)], "app", kind="lambda", text=f"AWS Lambda VPC ENI-{prefix}-{('orders', 'mailer', 'cleanup')[i]}")
+                eni(data[i % len(data)], "cache", text=f"ElastiCache {prefix}-cache-00{i + 1}")
+            eni(private[0], "report-export", kind="lambda", text=f"AWS Lambda VPC ENI-{prefix}-report-export")
             for subnet in data[:2]:
                 eni(subnet, "db", text="RDSNetworkInterface")
+            # Ids from the VPC's own, so the generator's other ids stay the same.
+            endpoint = f"0{hashlib.sha256(vpc.id.encode()).hexdigest()[:16]}"
+            acct.add("NetworkInterface", f"eni-{endpoint}", vpc.region, {
+                "NetworkInterfaceId": f"eni-{endpoint}", "SubnetId": private[0].id, "VpcId": vpc.id,
+                "InterfaceType": "vpc_endpoint", "Description": f"VPC Endpoint Interface vpce-{endpoint}",
+                "Groups": [{"GroupId": ids["web"], "GroupName": "web"}]})
         else:
             for subnet in private[:2]:
                 eni(subnet, "scanner" if hub else "service", instance=True)

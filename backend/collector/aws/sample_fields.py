@@ -86,23 +86,38 @@ def _pick(value: Any, spec: Any) -> Any:
     return {key: _pick(value[key], inner) for key, inner in spec.items() if key in value}
 
 
-# Start of an interface's description -> the service that made it. AWS writes it,
-# and only this start is kept: the rest can name the user's own resources.
-INTERFACE_SERVICES: dict[str, str] = {
-    "ELB ": "Load balancer",
-    "RDSNetworkInterface": "RDS",
-    "ElastiCache": "ElastiCache",
-    "AWS Lambda VPC ENI": "Lambda",
-    "EFS mount target": "EFS",
-    "VPC Endpoint Interface": "VPC endpoint",
-    "Amazon EKS": "EKS",
-    "DMSNetworkInterface": "DMS",
-    "RedshiftNetworkInterface": "Redshift",
+# Start of an interface's description -> the service that made it, and the name
+# or id of the resource that AWS writes after it (None: it writes none).
+_NAME = r"([\w.:-]+)"
+INTERFACE_SERVICES: dict[str, tuple[str, str | None]] = {
+    "ELB ": ("Load balancer", rf"(?:(?:app|net|gwy)/)?{_NAME}"),
+    "RDSNetworkInterface": ("RDS", None),
+    "ElastiCache": ("ElastiCache", rf" {_NAME}"),
+    "AWS Lambda VPC ENI": ("Lambda", r"-([\w-]+?)(?=-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$|$)"),
+    "EFS mount target": ("EFS", r" for (fs-[0-9a-f]+)"),
+    "VPC Endpoint Interface": ("VPC endpoint", r" (vpce-[0-9a-f]+)"),
+    "Amazon EKS": ("EKS", rf" {_NAME}"),
+    "DMSNetworkInterface": ("DMS", None),
+    "RedshiftNetworkInterface": ("Redshift", None),
 }
 
 
-def _service_start(value: Any) -> str | None:
-    return next((p for p in INTERFACE_SERVICES if isinstance(value, str) and value.startswith(p)), None)
+def interface_service(description: Any) -> tuple[str, str | None, str] | None:
+    """The service, the resource's name, and the part of the text they are in."""
+    if not isinstance(description, str):
+        return None
+    for start, (service, pattern) in INTERFACE_SERVICES.items():
+        if description.startswith(start):
+            found = re.compile(pattern).match(description, len(start)) if pattern else None
+            name = found.group(1) if found and not is_sensitive_value(found.group(1)) else None
+            return service, name, description[: found.end()] if found and name else start
+    return None
+
+
+def _service_text(value: Any) -> str | None:
+    """The rest of a description can hold anything, so it is dropped."""
+    found = interface_service(value)
+    return found[2] if found else None
 
 
 _SG_RULE = {
@@ -207,13 +222,14 @@ KEEP: dict[str, dict[str, Any]] = {
         "IpPermissionsEgress": [_SG_RULE],
     },
     "SecurityGroupVpcAssociation": {"GroupId": True, "VpcId": True, "State": True},
-    # Read only to link a subnet to its groups. Addresses, names, and tags stay out.
+    # Links a subnet to its groups, and names what uses them. Addresses, DNS
+    # names, and tags stay out.
     "NetworkInterface": {
         "NetworkInterfaceId": True,
         "SubnetId": True,
         "InterfaceType": True,
-        "Description": _service_start,
-        "Attachment": {"InstanceId": bool},
+        "Description": _service_text,
+        "Attachment": {"InstanceId": True},
         "Groups": [{"GroupId": True}],
     },
     "PrefixList": {

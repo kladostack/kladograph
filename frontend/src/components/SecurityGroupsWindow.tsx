@@ -4,14 +4,15 @@ import { fetchSecurityGroups } from "../api";
 import { boardPalette, type RouteColors } from "../providers/aws/boardPalette";
 import {
   SECURITY_FILTERS,
+  countText,
   groupChain,
   groupName,
   groupsInScope,
   inUse,
   indexSecurityGroups,
-  interfaceCount,
   searchSecurityGroups,
   subnetsByVpc,
+  usersOf,
   type SecurityFilter,
   type SecurityGroupsAnswer,
   type SecurityScope,
@@ -190,7 +191,7 @@ export default function SecurityGroupsWindow({ scope, graph, theme, routeColors,
               <div className="sg-list" ref={listRef}>
                 <div className="sg-count">
                   {list.length === total ? `${total} ${total === 1 ? "group" : "groups"}` : `${list.length} of ${total} groups`}
-                  <span>interfaces</span>
+                  <span>used by</span>
                 </div>
                 {list.map((g) => (
                   <button
@@ -206,7 +207,7 @@ export default function SecurityGroupsWindow({ scope, graph, theme, routeColors,
                         <Globe />
                       </span>
                     )}
-                    <span className="sg-item-count">{inUse(g) ? interfaceCount(g) : "unused"}</span>
+                    <span className="sg-item-count">{inUse(g) ? countText(usersOf(g).length) : "unused"}</span>
                   </button>
                 ))}
                 {list.length === 0 && (

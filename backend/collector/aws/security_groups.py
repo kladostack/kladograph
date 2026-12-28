@@ -2,14 +2,14 @@
 
 Collected only with COLLECT_SECURITY_RULES. A group belongs to network
 interfaces, not to subnets, so the subnet link is worked out from the interfaces.
-Interfaces are read in memory and never written to the graph.
+An interface is no node: the link keeps its id and what it belongs to, no address.
 """
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from typing import Any
 
-from .sample_fields import INTERFACE_SERVICES
+from .sample_fields import interface_service
 
 ANYWHERE = frozenset({"0.0.0.0/0", "::/0"})
 # Ranges stored per prefix list. The count and the open flag cover all of them.
@@ -32,32 +32,33 @@ _KIND_BY_TYPE = {
 _PLAIN_TYPES = frozenset({"", "interface", "efa", "efa-only", "trunk", "branch"})
 
 
-def interface_kind(eni: dict[str, Any]) -> str:
-    """What uses an interface, in the words the map shows."""
+def interface_owner(eni: dict[str, Any]) -> tuple[str, str]:
+    """What uses an interface: its kind in the words the map shows, and its name
+    or id. The name is empty when AWS does not give one."""
     kind = str(eni.get("InterfaceType") or "")
+    service, name, _ = interface_service(eni.get("Description")) or ("", None, "")
+    instance = (eni.get("Attachment") or {}).get("InstanceId")
     if kind not in _PLAIN_TYPES:
-        return _KIND_BY_TYPE.get(kind, kind)
-    description = str(eni.get("Description") or "")
-    for prefix, service in INTERFACE_SERVICES.items():
-        if description.startswith(prefix):
-            return service
-    return "EC2" if (eni.get("Attachment") or {}).get("InstanceId") else "Other"
+        return _KIND_BY_TYPE.get(kind, kind), name or ""
+    if service:
+        return service, name or ""
+    return ("EC2", str(instance)) if instance else ("Other", "")
 
 
-def interface_counts(enis: list[dict[str, Any]]) -> dict[tuple[str, str], Counter[str]]:
-    """(subnet id, group id) -> how many interfaces of each kind use the group."""
-    counts: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
+def group_users(enis: list[dict[str, Any]]) -> dict[tuple[str, str], str]:
+    """(subnet id, group id) -> the interfaces that use the group, in one text.
+
+    ``<interface id>|<kind>|<name>``, comma separated. A relationship holds plain
+    values, not a list or a map.
+    """
+    users: dict[tuple[str, str], list[str]] = defaultdict(list)
     for eni in enis:
         subnet_id = eni.get("SubnetId")
+        text = "|".join((str(eni.get("NetworkInterfaceId") or ""), *interface_owner(eni)))
         for group in eni.get("Groups") or []:
             if subnet_id and group.get("GroupId"):
-                counts[(subnet_id, group["GroupId"])][interface_kind(eni)] += 1
-    return counts
-
-
-def counts_text(counts: Counter[str]) -> str:
-    """``EC2:3,Lambda:1``. A relationship holds plain values, not a map."""
-    return ",".join(f"{kind}:{n}" for kind, n in sorted(counts.items()))
+                users[(subnet_id, group["GroupId"])].append(text)
+    return {key: ",".join(sorted(texts)) for key, texts in users.items()}
 
 
 def rule_rows(permissions: list[dict[str, Any]] | None, group_key, clean) -> list[dict[str, Any]]:

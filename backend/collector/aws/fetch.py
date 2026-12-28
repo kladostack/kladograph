@@ -1036,19 +1036,18 @@ def _collect_security_group_vpcs(
 def _collect_security_group_use(
     ec2, region: str, account_id: str, topo: Topology, sink: Any = None
 ) -> None:
-    """Which groups each subnet uses. The interfaces themselves are not stored."""
+    """Which groups each subnet uses, and through which resources."""
     enis = _paginate(ec2, "describe_network_interfaces", "NetworkInterfaces")
     for eni in enis:
         _record(sink, "NetworkInterface", eni.get("NetworkInterfaceId"), region, eni)
-    for (subnet_id, group_id), counts in sg.interface_counts(enis).items():
+    for (subnet_id, group_id), users in sg.group_users(enis).items():
         topo.add_edge(
             schema.REL_USES_SECURITY_GROUP,
             "Subnet",
             _view_key(account_id, subnet_id),
             "SecurityGroup",
             _view_key(account_id, group_id),
-            interfaces=sum(counts.values()),
-            kinds=sg.counts_text(counts),
+            users=users,
         )
 
 
