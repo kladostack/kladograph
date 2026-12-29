@@ -58,6 +58,12 @@ def _api() -> str:
 
 def _check(caplog) -> None:
     assert count("MATCH (v:VpnConnection {vpnId: $id}) RETURN count(v) AS c", id=VPN_ID) == 1
+    # The LAG stands for its circuit, and every id of the stub is the same word.
+    path = (
+        "MATCH (:DirectConnect {kind: 'lag'})-[:HAS_VIF]->(:DirectConnectVif)-[:CONNECTS]->(:DirectConnectGateway) "
+        "RETURN count(*) AS c"
+    )
+    assert count(path) == 1
     assert MARKER not in _database()
     assert MARKER not in _api()
     assert caplog.records and MARKER not in caplog.text

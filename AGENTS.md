@@ -102,7 +102,7 @@ AWS:
 |---|---|---|
 | WAF web ACL | id, ARN, name, scope, capacity, default action kind, description, Firewall Manager flag, label namespace; each rule's name, priority, action kind, statement kind; protected resources | statement contents (search strings, regex strings, header, cookie, and field names, paths, IP sets), custom request or response handling, custom headers, custom response bodies, visibility config |
 | CloudFront | id, aliases, comment, domain, status, web ACL; origin id and domain; origin group id; behaviour path pattern and target origin | custom origin headers and their values (`Authorization`, tokens), all other origin and behaviour settings |
-| VPN connection | id, state, tags, gateway ids, routes, static-routes flag, local and remote CIDRs, tunnel outside IPs | `CustomerGatewayConfiguration` (device configuration), `PreSharedKey` (tunnel keys), other tunnel options |
+| VPN connection | id, state, tags, gateway ids, routes, static-routes flag, local and remote CIDRs, tunnel outside IPs, outside address type, transport attachment id | `CustomerGatewayConfiguration` (device configuration), `PreSharedKey` (tunnel keys), other tunnel options |
 | API Gateway | id, name, description, protocol, endpoint type and URL, VPC endpoint ids (a private API's VPC), stage name, route key, method and path, integration target (connection type, link id, URI without login or query string) | resource policy, authorizers, authorization type, API keys, stage variables, log and method settings, integration headers, mappings, credentials, a login or query string in a URI |
 | VPC endpoint | id, VPC id, type, service name (read only to link a private API to its VPC) | the endpoint policy, DNS entries, every other field |
 | Network ACL (only with `COLLECT_SECURITY_RULES`) | id, name, default flag, VPC id, owner account, tags, subnets that use it; each entry's rule number, action, direction, protocol, port range, ICMP type and code, IPv4 or IPv6 range | every other field; nothing at all while the flag is off |
@@ -111,9 +111,9 @@ AWS:
 | Network interface (only with `COLLECT_SECURITY_RULES`; never a node, kept on the link between a subnet and a security group) | interface id, the kind of resource that uses it, and that resource's name or id (instance id, load balancer name, function name, endpoint id, resource gateway id, cluster name, file system id). A sample file also holds the type, subnet id, group ids, and the start of the description up to that name | addresses, DNS names, MAC address, tags, the rest of the description, every other field; nothing at all while the flag is off |
 | Load balancer | the load balancer object and its links | listeners and listener rules (not collected), any secret-named field or secret-shaped value |
 | Shield | subscription status and dates, protection id, name, protected resource, automatic response status | any secret-named field or secret-shaped value |
-| Direct Connect connection or LAG (not collected yet; KEEP-list, never plain) | id, name, state, location, bandwidth, owner account, region, LAG id, VLAN, tags | `macSecKeys` (MACsec CKN and secret ARN), `encryptionMode`, LOA content, every other field |
-| Direct Connect virtual interface (not collected yet; KEEP-list, never plain) | id, name, type, state, connection id, VLAN, owner account, region, gateway ids (virtual private, Direct Connect), ASNs, address family, peer addresses, tags | `authKey` on the interface AND on every `bgpPeers[]` entry (BGP password), customer router configuration, every other field |
-| Direct Connect gateway (not collected yet; KEEP-list) | id, name, state, Amazon-side ASN, owner account; association id, state, associated gateway id, type, owner, allowed prefixes | any secret-named field or secret-shaped value |
+| Direct Connect connection or LAG (KEEP-list, never plain) | id, name, state, location, bandwidth, owner account, region, LAG id and circuits, VLAN, AWS device name, tags | `macSecKeys` (MACsec CKN and secret ARN), `encryptionMode`, LOA content, every other field |
+| Direct Connect virtual interface (KEEP-list, never plain) | id, name, type, state, connection id, VLAN, owner account, region, gateway ids (virtual private, Direct Connect), ASNs, address family, peer addresses, BGP state, advertised prefixes of a public interface, tags | `authKey` on the interface AND on every `bgpPeers[]` entry (BGP password), customer router configuration, every other field |
+| Direct Connect gateway (KEEP-list) | id, name, state, Amazon-side ASN, owner account, tags; association id, state, associated gateway id, type, owner, region, allowed prefixes; associated Cloud WAN network id and owner | any secret-named field or secret-shaped value |
 
 
 ### Public naming
@@ -161,9 +161,11 @@ and never write a release number in a doc command. A pinned install writes
   properties start with `_` and are stripped by the API.
 - Pruning removes only the scanning account's stale rows. A failed call calls
   `topo.mark_incomplete`, and that account is not pruned. A denied call calls
-  `topo.mark_denied`, and only the sections it feeds keep their old rows.
+  `topo.mark_denied`, and only the sections it feeds keep their old rows. The
+  exception is a part in `OPTIONAL_PARTS`, today Direct Connect. A denied call
+  there calls `topo.mark_optional_denied`, and its old rows are pruned.
 - A new AWS call gets its action in `ACTIONS`, its section in `_part`, and the
-  sections built from its answer in `KEPT_WITH`
+  sections built from its answer in `KEPT_WITH`, or its part in `OPTIONAL_PARTS`
   (`backend/collector/aws/permissions.py`). A call made only with
   `COLLECT_SECURITY_RULES` goes in `SECURITY_RULE_ACTIONS` instead.
 - Every settings write stays under `/settings/`, and nothing the map needs to

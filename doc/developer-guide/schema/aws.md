@@ -19,6 +19,11 @@ Rows are sorted by source label, then relationship, then target label.
 | `Account` | `CONTAINS` | `WafWebAcl` |
 | `ApiGateway` | `IN_REGION` | `Region` |
 | `ApiGateway` | `INTEGRATES_WITH` | `LoadBalancer` |
+| `DirectConnect` | `HAS_VIF` | `DirectConnectVif` |
+| `DirectConnectGateway` | `ASSOCIATES_WITH` | `TransitGateway` |
+| `DirectConnectGateway` | `ASSOCIATES_WITH` | `VpnGateway` |
+| `DirectConnectVif` | `CONNECTS` | `DirectConnectGateway` |
+| `DirectConnectVif` | `CONNECTS` | `VpnGateway` |
 | `LoadBalancer` | `IN_AZ` | `AvailabilityZone` |
 | `LoadBalancer` | `IN_REGION` | `Region` |
 | `LoadBalancer` | `USES_SECURITY_GROUP` | `SecurityGroup` |
@@ -90,6 +95,9 @@ Every other label uses the provider id as the node id:
 | `CloudFront` | `distributionId` |
 | `WafWebAcl` | `webAclArn` |
 | `ShieldProtection` | `protectionId` |
+| `DirectConnect` | `directConnectId` |
+| `DirectConnectGateway` | `directConnectGatewayId` |
+| `DirectConnectVif` | `vifId` |
 
 `LoadBalancer.lbArn` is the load balancer ARN. A balancer is not shown to
 more than one account under one id, so the ARN is not prefixed with an
@@ -122,6 +130,34 @@ accounts and the map shows a copy in each account.
 
 A subnet links to a peer VPC only when that subnet's route table has a route
 to the peering. It does not inherit every peering on the parent VPC.
+
+## Direct Connect
+
+`DirectConnect` is a circuit or a LAG. A LAG is one node, and its member circuits
+are lines in its `circuits` property, not nodes. `kind` says which one it is.
+`DirectConnectVif` is a virtual interface. It is never drawn, the same as a
+`VpnConnection`. A public one links to its circuit only, and
+`advertisedPrefixes` holds the ranges the customer advertises on it.
+
+`DirectConnectGateway` is global, so it has no `region`. `ASSOCIATES_WITH` carries
+`state` and `allowedPrefixes`, comma separated. For a transit gateway it goes to
+the owner account's copy. An association with Cloud WAN has no node to go to, so
+the gateway keeps it in `coreNetworks` as `<network id>|<owner account>`.
+
+These three labels keep the provider id, although a hosted interface is visible to
+two accounts. The row belongs to the account AWS names as the owner, whichever
+account was scanned. When the role may not read gateways, one that a transit
+gateway attachment names is stored with its id only. The scanned account owns
+that row. The gateway's own account often lacks the permission too, and its scan
+would then remove the row.
+
+`circuits` lines are `<id>|<name>|<state>|<bandwidth>|<AWS device>`. `bgpPeers`
+lines are `<ASN>|<family>|<customer address>|<Amazon address>|<state>|<status>`.
+A missing value leaves its place empty.
+
+A VPN that runs over a transit interface has the attachment it uses in
+`VpnConnection.transportAttachmentId`. AWS does not say which VPN runs over a
+public interface.
 
 ## Network ACLs and security groups
 

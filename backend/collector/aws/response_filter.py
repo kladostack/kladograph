@@ -35,6 +35,7 @@ PARSED_MEMBERS: dict[str, dict[str, frozenset[str]]] = {
                 "region",
                 "lagId",
                 "vlan",
+                "awsDeviceV2",
                 "tags",
             }
         ),
@@ -48,6 +49,7 @@ PARSED_MEMBERS: dict[str, dict[str, frozenset[str]]] = {
                 "ownerAccount",
                 "region",
                 "connections",
+                "awsDeviceV2",
                 "tags",
             }
         ),
@@ -70,6 +72,7 @@ PARSED_MEMBERS: dict[str, dict[str, frozenset[str]]] = {
                 "amazonAddress",
                 "customerAddress",
                 "bgpPeers",
+                "routeFilterPrefixes",
                 "tags",
             }
         ),
@@ -91,6 +94,7 @@ PARSED_MEMBERS: dict[str, dict[str, frozenset[str]]] = {
                 "directConnectGatewayState",
                 "amazonSideAsn",
                 "ownerAccount",
+                "tags",
             }
         ),
         "DirectConnectGatewayAssociation": frozenset(
@@ -99,10 +103,12 @@ PARSED_MEMBERS: dict[str, dict[str, frozenset[str]]] = {
                 "associationState",
                 "directConnectGatewayId",
                 "associatedGateway",
+                "associatedCoreNetwork",
                 "allowedPrefixesToDirectConnectGateway",
             }
         ),
-        "AssociatedGateway": frozenset({"id", "type", "ownerAccount"}),
+        "AssociatedGateway": frozenset({"id", "type", "ownerAccount", "region"}),
+        "AssociatedCoreNetwork": frozenset({"id", "ownerAccount"}),
         "RouteFilterPrefix": frozenset({"cidr"}),
         "Tag": frozenset({"key", "value"}),
     },

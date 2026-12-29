@@ -127,8 +127,8 @@ account after it.
 
 ### Alerts
 
-The status also carries `alerts`, a list of `{kind, level}`. The level is
-`critical` or `info`. An alert has no text of its own. The map owns the
+The status also carries `alerts`, a list of `{kind, level, actions?}`. The level is
+`critical`, `warning`, or `info`. `actions` lists the permissions the alert is about. An alert has no text of its own. The map owns the
 wording, in `ALERT_TEXT` in `frontend/src/collectorStatus.ts`. A note that
 names a provider's own setting is in that provider's `alertNotes.ts`, and
 replaces the shared one. Each alert is
@@ -144,6 +144,8 @@ found by the layer that can still see the problem.
 | `waiting-first-scan` | Status read | No cycle has finished yet, so the body has no `finishedAt`. Its level is `info` |
 | `long-collection` | Status read | A cycle with `longRun` is running. It replaces `waiting-first-scan`. Its level is `info` |
 | `one-account-chosen-profile`, `one-account-default-profile` | Collector | Local mode has no account ids, and the chosen or the default profile picked the only account while the provider config names others, or holds a profile with credentials that does not state its account. `one_account_reason` decides it from the config files alone. Its level is `info` |
+| `dedicated-connections-not-allowed` | Collector | Some account's role refused a call of an optional part, which is Direct Connect on AWS. One alert covers every account. Its level is `info` |
+| `dedicated-gateway-unread` | Collector | The same, and an attachment names a gateway that no account could read. It replaces the kind above. Its level is `warning` |
 | `database-unreachable` | API | The status read could not connect to Memgraph |
 | `database-timeout` | API | The status read ran past the query timeout |
 | `api-unreachable` | Browser | `/collector/status` failed with a network error, 502, 503, or 504 |
@@ -151,8 +153,9 @@ found by the layer that can still see the problem.
 
 The collector stores its own kinds in the body. `live_alerts` adds the three
 status-read kinds at read time, so a stored body never holds them.
-`mark_running` already writes the cycle's info kinds, which replace those of the
-cycle before, so a note does not wait for the cycle to end. When the
+`mark_running` already writes the info kinds known when a cycle starts, which
+replace those of the cycle before, so such a note does not wait for the cycle to
+end. A kind found during a cycle stays until the next one ends. When the
 database read fails, the API answers with only the database alert. The
 browser adds its two kinds itself, and with the API down it shows only
 `api-unreachable`. The service stores `intervalSeconds`, `0` included, and a
@@ -161,7 +164,7 @@ manual schedule never stalls.
 
 The map turns alerts into notices in `frontend/src/notices.ts`. Every
 `critical` alert is an error except `live-updates-lost`, which is a warning,
-and an `info` alert is an info. Accounts that could not be opened, sign-ins,
+a `warning` alert is a warning, and an `info` alert is an info. Accounts that could not be opened, sign-ins,
 missing owners, and missing permissions are warnings. Accounts skipped on purpose are one info.
 
 While Memgraph is down, `/stream` stays open and sends one `collector` event
@@ -224,6 +227,7 @@ on why it failed:
 | Failure | What is pruned | Reported |
 |---|---|---|
 | The role lacks the permission | Every section except the ones the call feeds | `missingActions` in the collector status |
+| The role lacks the permission of an optional part | Every section, that part's included | One alert for all accounts |
 | Anything else, such as a timeout | Nothing in this account | The collector log |
 
 A section is one part of the scan, such as the NAT gateways of one region. The
@@ -236,6 +240,10 @@ its own section and the ones built from its answer. For example, links to a
 load balancer are found only when the load balancers were read, so the web ACL
 section is kept too. On AWS, `KEPT_WITH` in `aws/permissions.py` lists these,
 and `ACTIONS` maps each call to its IAM action.
+
+`OPTIONAL_PARTS` lists the parts a role may leave out. A denied call there goes to
+`topo.mark_optional_denied` and keeps nothing, because a circuit that nobody can
+read any more must not look live. It is never in `missingActions`.
 
 A row written before `_sections` existed could belong to any section. It is
 pruned only by a scan with no denied call.
@@ -279,6 +287,7 @@ Every setting is in [Configuration](../operator-manual/configuration.md).
 | `aws/sessions.py` | Where a session comes from. `LocalSessions` uses the profiles in the AWS config file, and `ServerSessions` assumes a role per account. It classifies a failure into a state and a hint. |
 | `aws/run.py` | `AccountRun` visits accounts, owners of shared transit gateways first, and fills the `RunReport`. |
 | `aws/security_groups.py` | Turns security group rules into rows, and names what uses each network interface. |
+| `aws/direct_connect.py` | Turns Direct Connect answers into properties, and tells which gateways were read. |
 | `aws/response_filter.py` | The response fields a client may parse, for a service that sends secrets. |
 | `aws/permissions.py` | The parts of a scan, the IAM action of each call, and what a denied call keeps. |
 | `aws/modes.py` | The cycles. `scan` is the service. `dump` and `feed` back the source-run flags. |
@@ -292,8 +301,7 @@ Direct Connect returns the BGP password and the router configuration in the
 same response as the virtual interface. `AccountSession.client()` therefore
 cuts that client's response model down to the members in `PARSED_MEMBERS`, so
 nothing the collector receives holds any other field, and a field AWS adds later
-stays out too. A client that is not fully filtered is refused. No Direct Connect
-call is made yet.
+stays out too. A client that is not fully filtered is refused.
 
 botocore logs whole response bodies at DEBUG, so its loggers stay at errors
 whatever `--log-level` says.
@@ -380,6 +388,27 @@ Reading these needs `apigateway:GET`, `wafv2:ListWebACLs`, `wafv2:GetWebACL`,
 `shield:ListProtections`. A missing permission skips that part and is reported.
 It does not stop the scan.
 
+### Direct Connect
+
+| Call | Read | Gives |
+|---|---|---|
+| `DescribeLags` | Per region | Each LAG with its circuits |
+| `DescribeConnections` | Per region | Each circuit that is not in a LAG |
+| `DescribeVirtualInterfaces` | Per region | Each interface, and links to its circuit and gateway |
+| `DescribeDirectConnectGateways` | Once per account | Each gateway, which is global |
+| `DescribeDirectConnectGatewayAssociations` | Once per gateway | The VPN and transit gateways behind it |
+
+Each call is a part of its own and is optional. There is no setting for it. The
+role never gets `DescribeRouterConfiguration` or `DescribeLoa`, and a test fails if
+a policy grants one.
+
+An association can name a gateway of another account. In a collected region it is
+written as a preview, which that account's own scan fills in.
+
+Objects that AWS still lists as deleted are left out. Any other state is stored as
+it came, and a missing field is left out, so an answer the collector does not know
+costs one property and not the scan.
+
 ### Network ACLs and security groups
 
 `COLLECT_SECURITY_RULES` turns these on, and it is off by default. The calls and
@@ -459,6 +488,8 @@ that payload.
 | `PrefixListEntries` | The ranges of a prefix list |
 | `VpcEndpoint` | An interface endpoint, described only when a private REST API needs its VPC |
 | `ShieldSubscription` | The account's Shield Advanced subscription |
+| `DirectConnectConnection`, `DirectConnectLag` | A circuit, and a LAG with its circuits |
+| `DirectConnectGatewayAssociation` | One gateway behind a Direct Connect gateway |
 | `Account` | The account display name from IAM |
 
 These detail names are file types only. They are not graph labels.
@@ -475,7 +506,8 @@ The body is the describe item plus `accountId` and `region`, so the file
 stands alone. Secrets never reach the file. A resource that can carry
 sensitive data keeps only the fields the map reads. Those resources are
 CloudFront, web ACLs, VPN connections, API Gateway objects, VPC endpoints,
-network ACLs, security groups, prefix lists, and network interfaces. An
+network ACLs, security groups, prefix lists, network interfaces, and Direct
+Connect. An
 endpoint's policy is never kept, and neither is an interface's address, DNS
 name, MAC address, or tag. The rest of an interface's description is cut off
 after the resource's name. Every other type is declared as plain,

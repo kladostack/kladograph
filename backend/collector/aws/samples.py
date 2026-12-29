@@ -55,6 +55,11 @@ _SAMPLE_TYPES: tuple[str, ...] = tuple(
             "AvailabilityZone",
             "CloudFront",
             "CustomerGateway",
+            "DirectConnectConnection",
+            "DirectConnectGateway",
+            "DirectConnectGatewayAssociation",
+            "DirectConnectLag",
+            "DirectConnectVif",
             "InternetGateway",
             "LoadBalancer",
             "NatGateway",
@@ -121,6 +126,9 @@ _LIST_CALLS: dict[tuple[str, str], tuple[str, str]] = {
     ("ec2", "describe_managed_prefix_lists"): ("PrefixList", "PrefixLists"),
     ("ec2", "describe_vpc_endpoints"): ("VpcEndpoint", "VpcEndpoints"),
     ("elbv2", "describe_load_balancers"): ("LoadBalancer", "LoadBalancers"),
+    ("directconnect", "describe_connections"): ("DirectConnectConnection", "connections"),
+    ("directconnect", "describe_lags"): ("DirectConnectLag", "lags"),
+    ("directconnect", "describe_virtual_interfaces"): ("DirectConnectVif", "virtualInterfaces"),
 }
 
 
@@ -365,6 +373,23 @@ class SampleClient:
         if self.service != "shield":
             raise AttributeError("list_protections")
         return {"Protections": self._rows("ShieldProtection", region=GLOBAL_SAMPLE_REGION)}
+
+    def describe_direct_connect_gateways(self, **_kwargs: Any) -> dict[str, Any]:
+        if self.service != "directconnect":
+            raise AttributeError("describe_direct_connect_gateways")
+        return {"directConnectGateways": self._rows("DirectConnectGateway", region=GLOBAL_SAMPLE_REGION)}
+
+    def describe_direct_connect_gateway_associations(
+        self, directConnectGatewayId: str, **_kwargs: Any
+    ) -> dict[str, Any]:
+        if self.service != "directconnect":
+            raise AttributeError("describe_direct_connect_gateway_associations")
+        rows = [
+            row
+            for row in self._rows("DirectConnectGatewayAssociation", region=GLOBAL_SAMPLE_REGION)
+            if row.get("directConnectGatewayId") == directConnectGatewayId
+        ]
+        return {"directConnectGatewayAssociations": rows}
 
     def __getattr__(self, name: str):
         spec = _LIST_CALLS.get((self.service, name))

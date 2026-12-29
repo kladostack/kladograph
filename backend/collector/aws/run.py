@@ -19,8 +19,17 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
-from common.collector_status import ALL_ACCOUNTS_FAILED, INFO, alert
+from common.collector_status import (
+    ALL_ACCOUNTS_FAILED,
+    DEDICATED_GATEWAY_UNREAD,
+    DEDICATED_NOT_ALLOWED,
+    INFO,
+    WARNING,
+    alert,
+)
+from common.topology import Topology
 
+from .direct_connect import gateway_ids
 from .fetch import AccountSession, _has_route_table_data, _paginate
 from .sessions import DEPLOY_LOCAL, FAILED, NO_PROFILE, OK, SessionError
 
@@ -51,6 +60,11 @@ class RunReport:
     finished_at: int = 0
     # Account -> permissions its scan lacked. The account itself was collected.
     missing_actions: dict[str, list[str]] = field(default_factory=dict)
+    # Permissions of optional parts that some account lacked. No account problem.
+    optional_actions: set[str] = field(default_factory=set)
+    # Direct Connect gateways some account read, and those known only by id.
+    gateways_read: set[str] = field(default_factory=set)
+    gateways_named: set[str] = field(default_factory=set)
     # Critical alert kinds (common.collector_status), in the order found.
     alerts: list[str] = field(default_factory=list)
     # Info alert kinds: how the cycle was set up, not a problem.
@@ -65,6 +79,24 @@ class RunReport:
     def add_note(self, kind: str) -> None:
         if kind not in self.notes:
             self.notes.append(kind)
+
+    def note_denied(self, account_id: str, graph: Topology) -> None:
+        """Remember what a scan of ``account_id`` was not allowed to read."""
+        if graph.missing_actions:
+            self.missing_actions[account_id] = graph.missing_actions
+        self.optional_actions.update(graph.optional_actions)
+        read, named = gateway_ids(graph.nodes)
+        self.gateways_read |= read
+        self.gateways_named |= named
+
+    def _optional_alerts(self) -> list[dict[str, Any]]:
+        """One for all accounts. Another account may have read a gateway that
+        this one only knows by id, so it is settled at the end of the cycle."""
+        if not self.optional_actions:
+            return []
+        if self.gateways_named - self.gateways_read:
+            return [alert(DEDICATED_GATEWAY_UNREAD, WARNING, sorted(self.optional_actions))]
+        return [alert(DEDICATED_NOT_ALLOWED, INFO, sorted(self.optional_actions))]
 
     def finish_alerts(self) -> None:
         """A cycle that had accounts and opened none is an outage, not a gap."""
@@ -113,6 +145,9 @@ class RunReport:
                 self.add_missing_owner(tgw_id, row["ownerAccountId"], shared)
         for account_id, actions in other.missing_actions.items():
             self.missing_actions.setdefault(account_id, actions)
+        self.optional_actions |= other.optional_actions
+        self.gateways_read |= other.gateways_read
+        self.gateways_named |= other.gateways_named
         for kind in other.alerts:
             self.add_alert(kind)
         for kind in other.notes:
@@ -130,7 +165,11 @@ class RunReport:
             "finishedAt": self.finished_at,
             "accounts": [self._account_row(r) for r in sorted(self.accounts.values(), key=lambda r: r["accountId"])],
             "missingOwners": sorted(self.missing_owners.values(), key=lambda r: r["tgwId"]),
-            "alerts": [*(alert(kind) for kind in self.alerts), *(alert(kind, INFO) for kind in self.notes)],
+            "alerts": [
+                *(alert(kind) for kind in self.alerts),
+                *(alert(kind, INFO) for kind in self.notes),
+                *self._optional_alerts(),
+            ],
         }
         if self.interval_seconds is not None:
             body["intervalSeconds"] = self.interval_seconds

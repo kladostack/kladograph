@@ -27,7 +27,8 @@ rules of Network ACLs and Security Groups are stored only when you turn them on.
 
 - **Never stored or shown.** The database, the API, the map, the logs, and
   sample files never hold passwords, keys, tokens, VPN pre-shared keys and
-  device configurations, WAF rule contents, CloudFront origin headers,
+  device configurations, Direct Connect BGP passwords, MACsec keys, and router
+  configurations, WAF rule contents, CloudFront origin headers,
   API Gateway policies, authorizers, stage variables, or endpoint policies.
 - **Stored only when you turn it on.** With `COLLECT_SECURITY_RULES`, the
   database holds the rules of Network ACLs and Security Groups, and the ranges of

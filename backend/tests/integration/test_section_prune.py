@@ -55,6 +55,52 @@ def test_a_denied_call_keeps_its_rows_and_the_rest_is_pruned(fed) -> None:
     assert _stale("NatGateway") == 0
 
 
+DX_COUNTS = {
+    "circuits": "MATCH (n:DirectConnect {_owningAccount: $a}) RETURN count(n) AS c",
+    "interfaces": "MATCH (n:DirectConnectVif {_owningAccount: $a}) RETURN count(n) AS c",
+    "gateways": "MATCH (n:DirectConnectGateway {_owningAccount: $a}) RETURN count(n) AS c",
+    "associations": "MATCH (:DirectConnectGateway)-[r:ASSOCIATES_WITH]->() WHERE r._owningAccount = $a RETURN count(r) AS c",
+}
+DX_CALLS = {
+    "describe_connections": "DescribeConnections",
+    "describe_lags": "DescribeLags",
+    "describe_virtual_interfaces": "DescribeVirtualInterfaces",
+    "describe_direct_connect_gateways": "DescribeDirectConnectGateways",
+    "describe_direct_connect_gateway_associations": "DescribeDirectConnectGatewayAssociations",
+}
+
+
+def _dx(account: str) -> dict[str, int]:
+    return {name: count(query, a=account) for name, query in DX_COUNTS.items()}
+
+
+def test_a_denied_direct_connect_scan_removes_what_it_can_no_longer_read(fed) -> None:
+    before = _dx(HUB_EU)
+    assert all(before.values()) and _age("Subnet") == 1
+    vgws = count("MATCH (n:VpnGateway) RETURN count(n) AS c")
+    _rescan(fed, {m: TimeoutError() for m in DX_CALLS}, HUB_EU)
+    assert _dx(HUB_EU) == before
+    _rescan(fed, {m: client_error(op, "AccessDeniedException") for m, op in DX_CALLS.items()}, HUB_EU)
+    # What an attachment names stays: one gateway, linked to this account's two transit gateways.
+    assert _dx(HUB_EU) == {"circuits": 0, "interfaces": 0, "gateways": 1, "associations": 2}
+    assert count("MATCH (n:VpnGateway) RETURN count(n) AS c") == vgws
+    # And nothing that was read before looks current.
+    (row,) = graph_writer.memgraph.run_read(
+        "MATCH (g:DirectConnectGateway {_owningAccount: $a})-[r:ASSOCIATES_WITH]->() "
+        "RETURN DISTINCT keys(g) AS g, keys(r) AS r", a=HUB_EU)
+    shown = {k for k in (*row["g"], *row["r"]) if not k.startswith("_")}
+    assert shown == {"directConnectGatewayId", "provider"}
+    _rescan(fed, {}, HUB_EU)
+    assert _dx(HUB_EU) == before
+
+
+def test_one_denied_direct_connect_call_removes_only_its_part(fed) -> None:
+    before = _dx(HUB_EU)
+    denied = {"describe_virtual_interfaces": client_error("DescribeVirtualInterfaces", "AccessDeniedException")}
+    _rescan(fed, denied, HUB_EU)
+    assert _dx(HUB_EU) == {**before, "interfaces": 0}
+
+
 @pytest.mark.parametrize("method, error", [("describe_nat_gateways", TimeoutError())])
 def test_any_other_failure_keeps_every_row(fed, method, error) -> None:
     assert _age("Subnet") == 1

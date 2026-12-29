@@ -166,3 +166,13 @@ def test_a_starting_cycle_replaces_the_notes_and_keeps_the_problems(monkeypatch)
     assert collector_status.read_status("aws")["alerts"] == [problem, note]
     collector_status.mark_running("aws", accounts=2, long_run=False)
     assert collector_status.read_status("aws")["alerts"] == [problem]
+
+
+def test_a_note_found_during_a_cycle_stays_while_the_next_one_runs(monkeypatch) -> None:
+    # A note that goes away for a while loses its acknowledgement on the map.
+    _memory_store(monkeypatch)
+    note = collector_status.alert(collector_status.DEDICATED_NOT_ALLOWED, collector_status.INFO, ["b", "a"])
+    assert note["actions"] == ["a", "b"]
+    collector_status.write_status("aws", {"finishedAt": 1, "alerts": [note]})
+    collector_status.mark_running("aws", accounts=1, long_run=False)
+    assert collector_status.read_status("aws")["alerts"] == [note]

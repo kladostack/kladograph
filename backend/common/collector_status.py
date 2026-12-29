@@ -7,8 +7,8 @@ topology: the label is not in ``NODE_ID_KEYS`` and has no ``_owningAccount``,
 so the graph endpoints never serve it and a scan never prunes it. The body
 holds no credentials and no provider error text.
 
-An alert is a ``kind`` and a ``level`` only. The UI owns the wording. The
-collector stores the alerts it can see, :func:`live_alerts` adds the ones only
+An alert is a ``kind`` and a ``level``, and the permissions it names, if any. The
+UI owns the wording. The collector stores the alerts it can see, :func:`live_alerts` adds the ones only
 a reader can see (a stalled collector, no scan yet, a long collection running),
 and the API adds the database alerts when the read itself fails.
 
@@ -33,6 +33,7 @@ from . import collector_control, memgraph
 LABEL = "_CollectorStatus"
 
 CRITICAL = "critical"
+WARNING = "warning"
 INFO = "info"
 
 # Alert kinds. The frontend's ALERT_TEXT has the note for each.
@@ -46,8 +47,15 @@ LONG_COLLECTION = "long-collection"
 # No account list, so one profile picked the only account: a chosen one, or the default.
 ONE_ACCOUNT_CHOSEN_PROFILE = "one-account-chosen-profile"
 ONE_ACCOUNT_DEFAULT_PROFILE = "one-account-default-profile"
+# The role leaves out the calls for dedicated circuits, which are optional. The
+# second one says that there is a gateway for them which nobody could read.
+DEDICATED_NOT_ALLOWED = "dedicated-connections-not-allowed"
+DEDICATED_GATEWAY_UNREAD = "dedicated-gateway-unread"
 DATABASE_UNREACHABLE = "database-unreachable"
 DATABASE_TIMEOUT = "database-timeout"
+
+# Info alerts known when a cycle starts. Every other one is found during it.
+_START_NOTES = frozenset({ONE_ACCOUNT_CHOSEN_PROFILE, ONE_ACCOUNT_DEFAULT_PROFILE})
 
 # A running cycle is marked, so a long one never reads as a stall. With none
 # running, the next cycle starts within one interval of the last finish; the
@@ -58,8 +66,9 @@ RUNNING_INTERVALS = 3
 RUNNING_MIN_MS = 6 * 60 * 60 * 1000
 
 
-def alert(kind: str, level: str = CRITICAL) -> dict[str, str]:
-    return {"kind": kind, "level": level}
+def alert(kind: str, level: str = CRITICAL, actions: Sequence[str] = ()) -> dict[str, Any]:
+    """``actions`` are the permissions an alert is about."""
+    return {"kind": kind, "level": level, **({"actions": sorted(actions)} if actions else {})}
 
 
 def write_status(provider: str, body: dict[str, Any]) -> None:
@@ -111,10 +120,12 @@ def read_status(provider: str) -> dict[str, Any]:
 def mark_running(provider: str, *, accounts: int, long_run: bool, notes: Sequence[str] = ()) -> None:
     """Put the running cycle into the stored status, at the start of a cycle.
 
-    ``notes`` are this cycle's info alerts. They replace the last cycle's, so a
-    note shows, or goes away, without waiting for the cycle to end."""
+    ``notes`` are the info alerts known at the start. They replace the last
+    cycle's, so a note shows, or goes away, without waiting for the cycle to end.
+    One found during a cycle stays until the end, or it would blink, and lose its
+    acknowledgement, on every cycle."""
     body = stored_body(provider)
-    body["alerts"] = [a for a in body["alerts"] if a.get("level") != INFO] + [alert(kind, INFO) for kind in notes]
+    body["alerts"] = [a for a in body["alerts"] if a.get("kind") not in _START_NOTES] + [alert(kind, INFO) for kind in notes]
     body["cycle"] = {
         "startedAt": int(time.time() * 1000),
         "accounts": accounts,
@@ -166,7 +177,7 @@ def stored_body(provider: str) -> dict[str, Any]:
     return body
 
 
-def live_alerts(status: dict[str, Any], now_ms: int) -> list[dict[str, str]]:
+def live_alerts(status: dict[str, Any], now_ms: int) -> list[dict[str, Any]]:
     """Alerts the collector cannot store itself: no scan yet, a long collection, a stall."""
     running = _running(status, now_ms)
     if running and status["cycle"].get("longRun"):

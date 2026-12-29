@@ -52,6 +52,8 @@ class Topology:
         # of them. The writer prunes every other section.
         self.missing_actions: list[str] = []
         self.kept_sections: list[str] = []
+        # Permissions an optional part lacks. Nothing is kept for them.
+        self.optional_actions: list[str] = []
         self._section: str | None = None
 
     @contextmanager
@@ -74,6 +76,12 @@ class Topology:
             self.mark_incomplete(action)
         self.kept_sections.extend(s for s in names if s not in self.kept_sections)
 
+    def mark_optional_denied(self, action: str) -> None:
+        """A call of a part the role may leave out was refused. The scan is
+        complete without it, and the part's old rows are pruned."""
+        if action not in self.optional_actions:
+            self.optional_actions.append(action)
+
     def _stamp(self, sections: list[str]) -> None:
         if self._section and self._section not in sections:
             sections.append(self._section)
@@ -83,12 +91,20 @@ class Topology:
             self.incomplete.append(part)
 
     def add_node(
-        self, label: str, node_id: str, *, owning_account: str | None = None, **properties: Any
+        self,
+        label: str,
+        node_id: str,
+        *,
+        owning_account: str | None = None,
+        cleared: Iterable[str] = (),
+        **properties: Any,
     ) -> None:
+        """``cleared`` names stored properties to remove. The writer merges, so one
+        that is only left out keeps its old value."""
         if not node_id:
             return
         key = (label, node_id)
-        clean = {k: v for k, v in properties.items() if v is not None}
+        clean = {**dict.fromkeys(cleared), **{k: v for k, v in properties.items() if v is not None}}
         if key in self._nodes:
             node = self._nodes[key]
             node.properties.update(clean)
@@ -109,11 +125,12 @@ class Topology:
         to_id: str,
         *,
         owning_account: str | None = None,
+        cleared: Iterable[str] = (),
         **properties: Any,
     ) -> None:
         if not from_id or not to_id:
             return
-        clean = {k: v for k, v in properties.items() if v is not None}
+        clean = {**dict.fromkeys(cleared), **{k: v for k, v in properties.items() if v is not None}}
         key = (rel_type, from_label, from_id, to_label, to_id, tuple(sorted(clean.items())))
         previous = self._edges.get(key)
         edge = self._edges[key] = Edge(

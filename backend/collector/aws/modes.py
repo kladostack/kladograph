@@ -218,8 +218,7 @@ def scan_cycle(interval: int | None = None, should_stop: Callable[[], bool] | No
 
     def handle(session: AccountSession) -> None:
         graph = collect(session, regions)
-        if graph.missing_actions:
-            report.missing_actions[session.account_id] = graph.missing_actions
+        report.note_denied(session.account_id, graph)
         write(graph, session.account_id)
 
     ids = _ids(sessions, report)

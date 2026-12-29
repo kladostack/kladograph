@@ -99,6 +99,7 @@ def test_the_listed_members_are_parsed(aws: Aws) -> None:
     association = client.describe_direct_connect_gateway_associations()["directConnectGatewayAssociations"][0]
     assert set(association) == KEPT["DirectConnectGatewayAssociation"]
     assert set(association["associatedGateway"]) == KEPT["AssociatedGateway"]
+    assert set(association["associatedCoreNetwork"]) == KEPT["AssociatedCoreNetwork"]
 
 
 def test_a_second_client_of_the_session_is_filtered_too(aws: Aws) -> None:

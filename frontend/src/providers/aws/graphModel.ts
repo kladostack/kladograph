@@ -5,8 +5,15 @@ import { buildNetworkAcls } from "./networkAcl";
 // Backend labels that are never rendered as their own nodes. Account/backend AZ
 // are folded away; per-VPC AZ boxes are synthesized below. Transit gateway
 // attachments become direct TGW->VPC/VPN edges.
-// A network ACL is an object of its subnets, drawn by securityObjects.ts.
-const HIDDEN_LABELS = new Set(["Account", "AvailabilityZone", "TransitGatewayAttachment", "NetworkAcl"]);
+// A network ACL is an object of its subnets, drawn by securityObjects.ts. A
+// Direct Connect virtual interface only links a circuit to what it reaches.
+const HIDDEN_LABELS = new Set([
+  "Account",
+  "AvailabilityZone",
+  "TransitGatewayAttachment",
+  "NetworkAcl",
+  "DirectConnectVif",
+]);
 
 // Ingress tiers that can sit under Shield, with the tier title the panel shows.
 const SHIELD_TIERS: Record<string, string> = { LoadBalancer: "Load Balancers", CloudFront: "CloudFront" };

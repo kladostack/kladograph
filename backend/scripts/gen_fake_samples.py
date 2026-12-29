@@ -13,6 +13,8 @@ The TGWs are shared into those accounts. Platforms 1-7 use the EU hub, 8-14 the 
 One more account has no transit gateway at all: peered VPCs in two regions, a VPN
 gateway attached to a VPC with its routes propagated into the subnet route tables,
 and every ingress kind (load balancers, API gateways, WAF, CloudFront, Shield).
+The hubs and that account also have Direct Connect, one sample of every way it can
+be connected (make_direct_connect).
 VPCs are /24, subnets /27, all inside 172.16.0.0/16 (EU), 172.17.0.0/16 (US) and
 172.18.0.0/16 (the account without a transit gateway).
 """
@@ -1418,6 +1420,174 @@ class Builder:
                 "ApplicationLayerAutomaticResponseConfiguration": {"Status": "ENABLED", "Action": {"Count": {}}},
             })
 
+    # -- Direct Connect --------------------------------------------------
+    def make_direct_connect(self) -> None:
+        """One sample of every way Direct Connect can be connected:
+
+        1. private interface to a VPN gateway, no Direct Connect gateway
+        2. private interface to a gateway with VPN gateways of two accounts and three regions
+        3. transit interface to a gateway with transit gateways of two accounts
+        4. public interface only
+        5. an interface hosted for another account
+        6. a LAG with two circuits
+        7. a VPN over the transit interface (private IP VPN)
+        8. a gateway associated with Cloud WAN
+        9. a gateway with nothing attached, a circuit that is down, one still ordered
+
+        A second public interface advertises a customer gateway's address, as a VPN
+        over a public interface does.
+        """
+        eu, us = self.hubs["eu"], self.hubs["us"]
+        solo = next(a for a in self.accounts if a.code == "solo")
+        app = next(v for v in solo.vpcs if v.vgw)
+        prod, euw1, us_prod = self.tgws["eu"]["prod"], self.tgws["eu"]["euw1"], self.tgws["us"]["prod"]
+
+        # 6 and 3: both circuits of the LAG carry the transit interfaces.
+        lag = self._dx_lag(eu, "eu-central-1", "EqFR5", "dc-frankfurt")
+        corp = self._dx_gateway(eu, "corp", 64701)
+        self._dx_vif(eu, lag, "eu-central-1", "corp-transit", "transit", 401, gateway=corp)
+        attachments = {t.key + t.region: self._dx_tgw(corp, t) for t in (prod, euw1, us_prod)}
+        # 8
+        wan = self._dx_gateway(eu, "wan", 64702)
+        self._dx_vif(eu, lag, "eu-central-1", "wan-transit", "transit", 402, gateway=wan)
+        self._dx_association(eu, wan, associatedCoreNetwork={
+            "id": self.g.aws_id("core-network"), "ownerAccount": eu.id})
+        # 7
+        self._private_ip_vpn(prod, attachments[prod.key + prod.region])
+
+        # 2
+        circuit = self._dx_connection(eu, "eu-west-1", "EqDB1", "dc-dublin")
+        vpcs = self._dx_gateway(eu, "vpcs", 64703)
+        self._dx_vif(eu, circuit, "eu-west-1", "vpcs-private", "private", 101, gateway=vpcs)
+        for vpc in [v for a in (eu, us) for v in a.vpcs if v.vgw]:
+            self._dx_association(eu, vpcs, [vpc.cidr], associatedGateway={
+                "id": vpc.vgw, "type": "virtualPrivateGateway", "ownerAccount": vpc.account.id, "region": vpc.region})
+
+        # 1 and 5: the account's own circuit, and an interface hosted on the hub's.
+        own = self._dx_connection(solo, app.region, "InterxionFRA6", "dc-zurich")
+        self._dx_vif(solo, own, app.region, "solo-private", "private", 201, vgw=app.vgw)
+        shared = self._dx_connection(eu, "eu-central-1", "EqAM3", "dc-amsterdam")
+        self._dx_vif(solo, shared, app.region, "solo-hosted", "private", 202, vgw=app.vgw, seen_by=eu)
+
+        # 4, and the interface that a VPN of the transit gateway runs over.
+        public = self._dx_connection(us, "us-east-1", "EqDC2", "dc-virginia")
+        self._dx_vif(us, public, "us-east-1", "public-services", "public", 301, prefixes=["2001:db8:100::/48"])
+        vpn_ids = {vpn for _att, vpn, _cidrs in us_prod.vpns}
+        used = {i["CustomerGatewayId"] for t, k, _r, i in us.items if t == "VpnConnection" and k in vpn_ids}
+        address = next(i["IpAddress"] for t, k, _r, i in us.items if t == "CustomerGateway" and k in used)
+        self._dx_vif(us, public, "us-east-1", "public-vpn", "public", 302, prefixes=[f"{address}/32"])
+
+        # 9
+        self._dx_gateway(us, "spare", 64704)
+        self._dx_connection(us, "us-east-1", "CSVA1", "office-newyork", state="down")
+        self._dx_connection(us, "us-east-1", "CSVA1", "party-core", state="requested")
+
+    @staticmethod
+    def _dx_tags(name: str) -> list[dict[str, str]]:
+        # Direct Connect writes its tags in lowercase.
+        return [{"key": "Name", "value": name}, {"key": "Owner", "value": "Platform"}]
+
+    def _dx_circuit(self, acct: Account, region: str, location: str, name: str, device: int,
+                    state: str = "available", bandwidth: str = "10Gbps", **more: Any) -> dict[str, Any]:
+        circuit = f"dxcon-{self.g.alnum(8)}"
+        item: dict[str, Any] = {
+            "ownerAccount": acct.id, "connectionId": circuit, "connectionName": name, "connectionState": state,
+            "region": region, "location": location, "bandwidth": bandwidth, "tags": self._dx_tags(name), **more,
+        }
+        # AWS assigns the device once the circuit is built.
+        if state != "requested":
+            item["awsDeviceV2"] = f"{location}-{device:012x}"
+        acct.add("DirectConnectConnection", circuit, region, item)
+        return item
+
+    def _dx_connection(self, acct: Account, region: str, location: str, site: str, state: str = "available") -> str:
+        return self._dx_circuit(acct, region, location, f"{site}-dx", self.r.randint(1, 9), state, "1Gbps")["connectionId"]
+
+    def _dx_lag(self, acct: Account, region: str, location: str, site: str) -> str:
+        lag, device = f"dxlag-{self.g.alnum(8)}", self.r.randint(1, 9)
+        circuits = [self._dx_circuit(acct, region, location, f"{site}-dx-{n}", device, lagId=lag) for n in (1, 2)]
+        acct.add("DirectConnectLag", lag, region, {
+            "connectionsBandwidth": "10Gbps", "numberOfConnections": len(circuits), "minimumLinks": 1,
+            "lagId": lag, "ownerAccount": acct.id, "lagName": f"{site}-lag", "lagState": "available",
+            "location": location, "region": region, "awsDeviceV2": circuits[0]["awsDeviceV2"],
+            "connections": circuits, "tags": self._dx_tags(f"{site}-lag"),
+        })
+        return lag
+
+    def _dx_gateway(self, acct: Account, name: str, asn: int) -> str:
+        gateway = str(uuid.UUID(self.g.hex(32)))
+        acct.add("DirectConnectGateway", gateway, "global", {
+            "directConnectGatewayId": gateway, "directConnectGatewayName": f"{name}-dxgw", "amazonSideAsn": asn,
+            "ownerAccount": acct.id, "directConnectGatewayState": "available", "tags": self._dx_tags(f"{name}-dxgw"),
+        })
+        return gateway
+
+    def _dx_vif(self, acct: Account, circuit: str, region: str, name: str, kind: str, vlan: int, *,
+                gateway: str | None = None, vgw: str | None = None, prefixes: list[str] | None = None,
+                seen_by: Account | None = None) -> None:
+        ipv6 = bool(prefixes) and ":" in prefixes[0]
+        amazon, customer = ("2001:db8:ff::1/125", "2001:db8:ff::2/125") if ipv6 else (
+            f"169.254.{vlan % 250}.1/30", f"169.254.{vlan % 250}.2/30")
+        peer = {
+            "asn": 65010, "asnLong": 65010, "addressFamily": "ipv6" if ipv6 else "ipv4",
+            "amazonAddress": amazon, "customerAddress": customer,
+        }
+        vif = f"dxvif-{self.g.alnum(8)}"
+        item: dict[str, Any] = {
+            "ownerAccount": acct.id, "virtualInterfaceId": vif, "connectionId": circuit,
+            "virtualInterfaceType": kind, "virtualInterfaceName": name, "vlan": vlan, **peer,
+            "amazonSideAsn": 64512, "virtualInterfaceState": "available", "region": region,
+            "routeFilterPrefixes": [{"cidr": c} for c in prefixes or []],
+            "bgpPeers": [{**peer, "bgpPeerState": "available", "bgpStatus": "up"}],
+            "tags": self._dx_tags(name),
+        }
+        if gateway:
+            item["directConnectGatewayId"] = gateway
+        if vgw:
+            item["virtualGatewayId"] = vgw
+        for viewer in (acct, seen_by):
+            if viewer:
+                viewer.add("DirectConnectVif", vif, region, item)
+
+    def _dx_association(self, acct: Account, gateway: str, prefixes: list[str] | None = None, **other: Any) -> None:
+        association = str(uuid.UUID(self.g.hex(32)))
+        acct.add("DirectConnectGatewayAssociation", association, "global", {
+            "directConnectGatewayId": gateway, "associationId": association, "associationState": "associated",
+            "allowedPrefixesToDirectConnectGateway": [{"cidr": c} for c in prefixes or []], **other,
+        })
+
+    def _dx_tgw(self, gateway: str, tgw: Tgw) -> str:
+        """A transit gateway behind a Direct Connect gateway of the EU hub, with the
+        attachment its owner sees and the on-premises range it learns."""
+        hub = self.hubs["eu"]
+        self._dx_association(hub, gateway, [v.cidr for _a, v in tgw.hubs], associatedGateway={
+            "id": tgw.id, "type": "transitGateway", "ownerAccount": tgw.owner.id, "region": tgw.region})
+        att = self.g.aws_id("tgw-attach")
+        tgw.owner.add("TransitGatewayAttachment", att, tgw.region, {
+            "TransitGatewayAttachmentId": att, "TransitGatewayId": tgw.id, "TransitGatewayOwnerId": tgw.owner.id,
+            "ResourceOwnerId": hub.id, "ResourceType": "direct-connect-gateway", "ResourceId": gateway,
+            "State": "available", "Association": {"TransitGatewayRouteTableId": tgw.hub_rtb, "State": "associated"},
+            "CreationTime": self.g.time(), "Tags": [],
+        })
+        self._tgw_route(tgw.owner, tgw.region, tgw.spokes_rtb, "192.168.240.0/21", att, gateway,
+                        "direct-connect-gateway", "propagated")
+        return att
+
+    def _private_ip_vpn(self, tgw: Tgw, transport: str) -> None:
+        acct, region = tgw.owner, tgw.region
+        vpn, item = self._customer_vpn(acct, region, "dc-frankfurt-private", [], "192.168.247.0/24", bgp=True)
+        item["TransitGatewayId"], item["GatewayAssociationState"] = tgw.id, "associated"
+        item["Options"]["OutsideIpAddressType"] = "PrivateIpv4"
+        item["Options"]["TransportTransitGatewayAttachmentId"] = transport
+        acct.add("VpnConnection", vpn, region, item)
+        att = self.g.aws_id("tgw-attach")
+        acct.add("TransitGatewayAttachment", att, region, {
+            "TransitGatewayAttachmentId": att, "TransitGatewayId": tgw.id, "TransitGatewayOwnerId": acct.id,
+            "ResourceOwnerId": acct.id, "ResourceType": "vpn", "ResourceId": vpn, "State": "available",
+            "Association": {"TransitGatewayRouteTableId": tgw.hub_rtb, "State": "associated"},
+            "CreationTime": self.g.time(), "Tags": [],
+        })
+
     # -- run -------------------------------------------------------------
     def build(self) -> None:
         self.make_accounts()
@@ -1447,6 +1617,8 @@ class Builder:
             self.emit_network_acls()
         with self._own_stream("security-groups"):
             self.emit_security_groups()
+        with self._own_stream("direct-connect"):
+            self.make_direct_connect()
 
 
 # ---------------------------------------------------------------------------
@@ -1519,10 +1691,34 @@ def check(builder: Builder) -> list[str]:
                 errors.append(f"{acct.id}: {vpn_id} missing CGW")
             if vpn.get("VpnGatewayId") and vpn["VpnGatewayId"] not in index["VpnGateway"]:
                 errors.append(f"{acct.id}: {vpn_id} missing VGW")
+    errors += _check_direct_connect(by_acct)
     for i, a in enumerate(all_cidrs):
         for b in all_cidrs[i + 1:]:
             if a.overlaps(b):
                 errors.append(f"overlapping generated VPCs {a} {b}")
+    return errors
+
+
+def _check_direct_connect(by_acct: dict[str, dict[str, dict[str, dict]]]) -> list[str]:
+    """Every circuit, gateway, and association names something that exists."""
+    def ids(*rtypes: str) -> set[str]:
+        return {item_id for index in by_acct.values() for rtype in rtypes for item_id in index[rtype]}
+
+    errors: list[str] = []
+    circuits, gateways = ids("DirectConnectConnection", "DirectConnectLag"), ids("DirectConnectGateway")
+    behind = ids("VpnGateway", "TransitGateway")
+    for index in by_acct.values():
+        for vif_id, vif in index["DirectConnectVif"].items():
+            if vif["connectionId"] not in circuits:
+                errors.append(f"{vif_id} on an unknown circuit")
+            if vif.get("directConnectGatewayId", next(iter(gateways))) not in gateways:
+                errors.append(f"{vif_id} on an unknown Direct Connect gateway")
+            if vif.get("virtualGatewayId", next(iter(behind))) not in behind:
+                errors.append(f"{vif_id} on an unknown VPN gateway")
+        for item_id, item in index["DirectConnectGatewayAssociation"].items():
+            other = item.get("associatedGateway")
+            if item["directConnectGatewayId"] not in gateways or (other and other["id"] not in behind):
+                errors.append(f"association {item_id} with an unknown end")
     return errors
 
 

@@ -142,6 +142,29 @@ test("errors say when the collector tries again", () => {
   assert.match(alerts[1].note, /due every 3 hours/);
 });
 
+test("a Direct Connect note names the missing permissions and is no critical alert", () => {
+  const alerts = collectorAlerts(
+    {
+      provider: "aws",
+      updatedAt: 1,
+      accounts: [],
+      missingOwners: [],
+      alerts: [
+        { kind: "dedicated-connections-not-allowed", level: "info", actions: ["directconnect:DescribeLags"] },
+        { kind: "dedicated-gateway-unread", level: "warning", actions: ["directconnect:DescribeLags"] },
+        { kind: "scan-crashed", level: "critical" },
+      ],
+    },
+    { apiDown: false, streamDown: false },
+  );
+  assert.deepEqual(alerts.map((a) => a.level), ["critical", "warning", "info"]);
+  for (const a of alerts.slice(1)) assert.match(a.note, /Direct Connect.*Missing: directconnect:DescribeLags\.$/);
+  // The shared text names no provider, and nothing when no permission is known.
+  for (const kind of ["dedicated-connections-not-allowed", "dedicated-gateway-unread"]) {
+    assert.doesNotMatch(ALERT_TEXT[kind].note(null), /Direct Connect|Missing/);
+  }
+});
+
 test("a provider's own note replaces the shared one, which names no provider", () => {
   for (const kind of ["one-account-chosen-profile", "one-account-default-profile"]) {
     const noteFor = (provider: string) =>
