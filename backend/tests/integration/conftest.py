@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from common import memgraph
+from common import account_filters, memgraph
 from common.config import get_settings
 
 URI = os.environ.get("INTEGRATION_MEMGRAPH_URI", "")
@@ -49,6 +49,8 @@ def wipe() -> None:
     # Guard: never wipe a database the test was not pointed at.
     assert get_settings().memgraph_uri == URI, "settings do not point at INTEGRATION_MEMGRAPH_URI"
     memgraph.run_write("MATCH (n) DETACH DELETE n")
+    # The default category went with it, so the next reader has to seed it again.
+    account_filters._defaults_checked.clear()
 
 
 @pytest.fixture(scope="session")

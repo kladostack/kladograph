@@ -293,7 +293,8 @@ PLAIN_TYPES: frozenset[str] = frozenset(
 
 
 def _is_secret_tag(item: Any) -> bool:
-    return isinstance(item, dict) and is_sensitive_name(item.get("Key"))
+    # Most services write ``Key``, Direct Connect writes ``key``.
+    return isinstance(item, dict) and (is_sensitive_name(item.get("Key")) or is_sensitive_name(item.get("key")))
 
 
 def _scrub(value: Any) -> Any:

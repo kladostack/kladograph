@@ -21,6 +21,7 @@ temporary folder.
 | Sign-in from the map, the collector's SSO cache | `test_sso_login.py`, `test_sso_cache.py` |
 | Collector status | `test_collector_status.py` |
 | Sample files, dump and feed, the stored-field keep-lists | `test_sample_dump.py`, `test_feed_local.py`, `test_sample_fields.py` |
+| Secrets that are never parsed, logged, or asked for in an IAM policy | `test_response_filter.py`, `test_secret_canaries.py`, `test_logging.py` |
 | Network ACLs and security groups, on and off, and with a denied call | `test_security_rules.py` |
 | Schema, graph writes, settings | `test_schema.py`, `test_topology.py`, `test_filters.py`, `test_ipam_*.py` |
 

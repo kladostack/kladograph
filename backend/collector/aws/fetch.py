@@ -22,6 +22,7 @@ from common.topology import Topology
 from . import permissions as part
 from . import schema
 from . import security_groups as sg
+from .response_filter import filter_client
 from .sample_fields import is_sensitive_name, is_sensitive_value
 
 logger = logging.getLogger(__name__)
@@ -55,7 +56,8 @@ class AccountSession:
         self.account_name = account_name
 
     def client(self, service: str, region: str):
-        return self.boto_session.client(service, region_name=region, config=CLIENT_CONFIG)
+        client = self.boto_session.client(service, region_name=region, config=CLIENT_CONFIG)
+        return filter_client(service, client)
 
 
 def _resolve_account_alias(boto_session: boto3.session.Session) -> str | None:

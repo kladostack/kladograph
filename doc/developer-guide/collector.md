@@ -279,6 +279,7 @@ Every setting is in [Configuration](../operator-manual/configuration.md).
 | `aws/sessions.py` | Where a session comes from. `LocalSessions` uses the profiles in the AWS config file, and `ServerSessions` assumes a role per account. It classifies a failure into a state and a hint. |
 | `aws/run.py` | `AccountRun` visits accounts, owners of shared transit gateways first, and fills the `RunReport`. |
 | `aws/security_groups.py` | Turns security group rules into rows, and names what uses each network interface. |
+| `aws/response_filter.py` | The response fields a client may parse, for a service that sends secrets. |
 | `aws/permissions.py` | The parts of a scan, the IAM action of each call, and what a denied call keeps. |
 | `aws/modes.py` | The cycles. `scan` is the service. `dump` and `feed` back the source-run flags. |
 | `aws/sso_login.py`, `aws/sso_cache.py` | Sign-in from the map, and the collector's own SSO cache. |
@@ -286,6 +287,16 @@ Every setting is in [Configuration](../operator-manual/configuration.md).
 A shared transit gateway's owner is the `OwnerId` of
 `DescribeTransitGateways`. Its route tables are "in the graph" when a
 `TgwRouteTable` with its `tgwId` exists.
+
+Direct Connect returns the BGP password and the router configuration in the
+same response as the virtual interface. `AccountSession.client()` therefore
+cuts that client's response model down to the members in `PARSED_MEMBERS`, so
+nothing the collector receives holds any other field, and a field AWS adds later
+stays out too. A client that is not fully filtered is refused. No Direct Connect
+call is made yet.
+
+botocore logs whole response bodies at DEBUG, so its loggers stay at errors
+whatever `--log-level` says.
 
 `collect(session, regions)` walks `AWS_REGIONS`.
 

@@ -91,6 +91,10 @@ authentication stay out in every case.
   (`backend/collector/aws/sample_fields.py`). An undeclared type is refused.
 - Plain types still pass a net that drops secret-named fields and
   secret-shaped values.
+- A service that returns a secret beside the data the map needs, such as Direct
+  Connect, is also listed in `PARSED_MEMBERS`
+  (`backend/collector/aws/response_filter.py`). Its client never parses any
+  other field. Open it only through `AccountSession.client()`.
 
 AWS:
 
