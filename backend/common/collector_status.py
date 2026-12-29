@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any
+from typing import Any, Sequence
 
 from . import collector_control, memgraph
 
@@ -43,6 +43,9 @@ SCAN_CRASHED = "scan-crashed"
 COLLECTOR_STALLED = "collector-stalled"
 WAITING_FIRST_SCAN = "waiting-first-scan"
 LONG_COLLECTION = "long-collection"
+# No account list, so one profile picked the only account: a chosen one, or the default.
+ONE_ACCOUNT_CHOSEN_PROFILE = "one-account-chosen-profile"
+ONE_ACCOUNT_DEFAULT_PROFILE = "one-account-default-profile"
 DATABASE_UNREACHABLE = "database-unreachable"
 DATABASE_TIMEOUT = "database-timeout"
 
@@ -105,9 +108,13 @@ def read_status(provider: str) -> dict[str, Any]:
     return status
 
 
-def mark_running(provider: str, *, accounts: int, long_run: bool) -> None:
-    """Put the running cycle into the stored status, at the start of a cycle."""
+def mark_running(provider: str, *, accounts: int, long_run: bool, notes: Sequence[str] = ()) -> None:
+    """Put the running cycle into the stored status, at the start of a cycle.
+
+    ``notes`` are this cycle's info alerts. They replace the last cycle's, so a
+    note shows, or goes away, without waiting for the cycle to end."""
     body = stored_body(provider)
+    body["alerts"] = [a for a in body["alerts"] if a.get("level") != INFO] + [alert(kind, INFO) for kind in notes]
     body["cycle"] = {
         "startedAt": int(time.time() * 1000),
         "accounts": accounts,

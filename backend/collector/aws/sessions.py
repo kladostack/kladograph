@@ -36,6 +36,8 @@ from botocore.exceptions import (
     UnauthorizedSSOTokenError,
 )
 
+from common.collector_status import ONE_ACCOUNT_CHOSEN_PROFILE, ONE_ACCOUNT_DEFAULT_PROFILE
+
 from .fetch import AccountSession, _resolve_account_alias
 from .permissions import DENIED_CODES
 
@@ -63,6 +65,8 @@ _LOGIN_CODES = {
     # SSO portal (GetRoleCredentials): the cached SSO token is no longer valid.
     "UnauthorizedException",
 }
+# Settings that give a profile credentials without naming its account.
+_CREDENTIAL_KEYS = ("aws_access_key_id", "credential_process")
 _ACCOUNT_ID = re.compile(r"^\d{12}$")
 _ARN_ACCOUNT = re.compile(r"^arn:aws[a-z-]*:iam::(\d{12}):")
 # The role behind an assumed-role identity (IRSA, Pod Identity, instance profile).
@@ -128,6 +132,8 @@ class LocalSessions:
         self._sso_session: dict[str, str] = {}
         self._sso_role: dict[str, str] = {}
         self._unmapped: list[str] = []
+        # Unmapped profiles that have credentials of their own.
+        self._keyed_profiles: set[str] = set()
         self._probed = False
         self._current: AccountSession | None = None
         self._config_checked = False
@@ -158,6 +164,19 @@ class LocalSessions:
             return list(self.accounts)
         self._current = self.current()
         return [self._current.account_id]
+
+    def one_account_reason(self) -> str | None:
+        """Why only one account is collected, as an alert kind. None when an
+        account list says so, or when the AWS config has no other account.
+        Valid after :meth:`account_ids`. Reads files only."""
+        if self.accounts is not None or self._current is None:
+            return None
+        named = {a for a in self._load_profiles() if _ACCOUNT_ID.match(a)}
+        # A profile that does not state its account may open another one.
+        unnamed = self._keyed_profiles - {self.default_profile or "default"}
+        if not unnamed and not named - {self._current.account_id}:
+            return None
+        return ONE_ACCOUNT_CHOSEN_PROFILE if self.default_profile else ONE_ACCOUNT_DEFAULT_PROFILE
 
     def current(self) -> AccountSession:
         """The account the default profile (or ``AWS_PROFILE``) resolves to."""
@@ -292,6 +311,8 @@ class LocalSessions:
                 self._profiles.setdefault(account_id, name)
             else:
                 self._unmapped.append(name)
+                if any(key in values for key in _CREDENTIAL_KEYS):
+                    self._keyed_profiles.add(name)
         return self._profiles
 
     def _probe_unmapped(self) -> None:

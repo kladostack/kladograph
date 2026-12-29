@@ -52,6 +52,16 @@ to `http://api:8000`. Compose sets these for you.
    when the default profile has no credentials. See
    [AWS access](aws-access.md#how-each-account-finds-its-profile).
 
+   **Warning.** Docker Compose passes `AWS_PROFILE` from your shell or from
+   `.env` to the collector. If it is set there for other work and you list no
+   accounts, only that one account is collected. The map then shows
+   **Only one account collected** under **Info**. List the accounts, or start
+   the stack with the variable empty:
+
+   ```bash
+   AWS_PROFILE= KLADOGRAPH_UID=$(id -u) KLADOGRAPH_GID=$(id -g) docker compose up -d
+   ```
+
 3. Start the stack. It runs the latest release, never a dev build:
 
    ```bash

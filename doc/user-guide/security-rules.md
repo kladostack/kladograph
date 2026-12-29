@@ -88,6 +88,10 @@ does not name is shown by its interface id, such as `eni-0123456789abcdef0`. RDS
 databases are the most common case. To find out more, look that id up in the
 EC2 console under Network Interfaces.
 
+Lambda functions with the same Subnet and Security Groups can share one network
+interface. The list then shows one function name, although others may use the
+group too.
+
 A group that no network interface uses is marked **unused**.
 
 ### Follow a rule to another group

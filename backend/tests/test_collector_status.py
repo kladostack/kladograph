@@ -153,3 +153,16 @@ def test_progress_updates_the_running_cycle_only(monkeypatch) -> None:
     collector_status.mark_progress("aws", 12)
     cycle = collector_status.read_status("aws")["cycle"]
     assert (cycle["done"], cycle["accounts"], cycle["longRun"]) == (12, 76, True)
+
+
+def test_a_starting_cycle_replaces_the_notes_and_keeps_the_problems(monkeypatch) -> None:
+    _memory_store(monkeypatch)
+    note = {"kind": "one-account-chosen-profile", "level": "info"}
+    problem = {"kind": "scan-not-saved", "level": "critical"}
+    collector_status.write_status("aws", {"finishedAt": 1, "alerts": [problem]})
+    collector_status.mark_running("aws", accounts=1, long_run=False, notes=[note["kind"]])
+    assert collector_status.read_status("aws")["alerts"] == [problem, note]
+    collector_status.mark_progress("aws", 1)
+    assert collector_status.read_status("aws")["alerts"] == [problem, note]
+    collector_status.mark_running("aws", accounts=2, long_run=False)
+    assert collector_status.read_status("aws")["alerts"] == [problem]

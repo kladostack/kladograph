@@ -91,11 +91,14 @@ def _pick(value: Any, spec: Any) -> Any:
 _NAME = r"([\w.:-]+)"
 INTERFACE_SERVICES: dict[str, tuple[str, str | None]] = {
     "ELB ": ("Load balancer", rf"(?:(?:app|net|gwy)/)?{_NAME}"),
+    "ENI reserved by ELB for subnet": ("Load balancer", None),
     "RDSNetworkInterface": ("RDS", None),
     "ElastiCache": ("ElastiCache", rf" {_NAME}"),
     "AWS Lambda VPC ENI": ("Lambda", r"-([\w-]+?)(?=-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$|$)"),
     "EFS mount target": ("EFS", r" for (fs-[0-9a-f]+)"),
-    "VPC Endpoint Interface": ("VPC endpoint", r" (vpce-[0-9a-f]+)"),
+    "Mount target fsmt-": ("EFS", r"[0-9a-f]+ for file system (fs-[0-9a-f]+)"),
+    "VPC Endpoint Interface": ("VPC endpoint", r":? (vpce-[0-9a-f]+)"),
+    "Resource Gateway Interface": ("Resource gateway", r" (rgw-[0-9a-f]+)"),
     "Amazon EKS": ("EKS", rf" {_NAME}"),
     "DMSNetworkInterface": ("DMS", None),
     "RedshiftNetworkInterface": ("Redshift", None),

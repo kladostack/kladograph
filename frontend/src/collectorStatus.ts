@@ -5,6 +5,7 @@ import type {
   CollectorPendingLogin,
   CollectorStatus,
 } from "./types";
+import { PROVIDER_ALERT_NOTES } from "./providers/alertNotes";
 
 // Accounts that one sign-in fixes: every account of an SSO session that needs a login.
 export interface CollectorLoginGroup {
@@ -146,6 +147,14 @@ export const ALERT_TEXT: Record<string, AlertText> = {
       return `The collector is filling the map for ${which}.${done} This takes a few minutes, longer with more accounts. The map fills in account by account.`;
     },
   },
+  "one-account-chosen-profile": {
+    title: "Only one account collected",
+    note: () => "A profile is set and no accounts are listed, so only the account of that profile is collected. To collect more, list the accounts, or clear the profile.",
+  },
+  "one-account-default-profile": {
+    title: "Only one account collected",
+    note: () => "The default profile has credentials and no accounts are listed, so only its account is collected. To collect more, list the accounts.",
+  },
   "waiting-first-scan": {
     title: "Waiting for the first collection",
     note: () => "The collector has not finished its first collection yet. The map fills in once it does.",
@@ -202,7 +211,7 @@ export function collectorAlerts(status: CollectorStatus | null, conn: Connection
       kind: a.kind,
       level: a.level === "info" ? "info" : "critical",
       title: text.title,
-      note: text.note(status),
+      note: PROVIDER_ALERT_NOTES[status?.provider ?? ""]?.[a.kind] ?? text.note(status),
       at: conn.apiDown ? undefined : alertTime(a.kind, status),
     });
   }
