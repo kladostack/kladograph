@@ -129,7 +129,9 @@ account after it.
 
 The status also carries `alerts`, a list of `{kind, level}`. The level is
 `critical` or `info`. An alert has no text of its own. The map owns the
-wording, in `ALERT_TEXT` in `frontend/src/collectorStatus.ts`. Each alert is
+wording, in `ALERT_TEXT` in `frontend/src/collectorStatus.ts`. A note that
+names a provider's own setting is in that provider's `alertNotes.ts`, and
+replaces the shared one. Each alert is
 found by the layer that can still see the problem.
 
 | Kind | Found by | When |
@@ -141,13 +143,16 @@ found by the layer that can still see the problem.
 | `collector-stalled` | Status read | `finishedAt` is older than `intervalSeconds` plus five minutes, `STALL_GRACE_MS`, with no sign-in pending, no cycle running, and the schedule on auto. The next cycle starts within one interval of the last finish, and a running one is marked, so a long cycle never reads as a stall |
 | `waiting-first-scan` | Status read | No cycle has finished yet, so the body has no `finishedAt`. Its level is `info` |
 | `long-collection` | Status read | A cycle with `longRun` is running. It replaces `waiting-first-scan`. Its level is `info` |
+| `one-account-chosen-profile`, `one-account-default-profile` | Collector | Local mode has no account ids, and the chosen or the default profile picked the only account while the provider config names others, or holds a profile with credentials that does not state its account. `one_account_reason` decides it from the config files alone. Its level is `info` |
 | `database-unreachable` | API | The status read could not connect to Memgraph |
 | `database-timeout` | API | The status read ran past the query timeout |
 | `api-unreachable` | Browser | `/collector/status` failed with a network error, 502, 503, or 504 |
 | `live-updates-lost` | Browser | `/stream` stayed closed for more than 20 seconds |
 
-The collector stores the first four in the body. `live_alerts` adds the three
-status-read kinds at read time, so a stored body never holds them. When the
+The collector stores its own kinds in the body. `live_alerts` adds the three
+status-read kinds at read time, so a stored body never holds them.
+`mark_running` already writes the cycle's info kinds, which replace those of the
+cycle before, so a note does not wait for the cycle to end. When the
 database read fails, the API answers with only the database alert. The
 browser adds its two kinds itself, and with the API down it shows only
 `api-unreachable`. The service stores `intervalSeconds`, `0` included, and a
@@ -386,10 +391,14 @@ An interface is never a node. `interface_owner` gives the kind and name of what
 uses it. The kind comes from the interface type, and for a plain or an unknown
 type from the start of the description. `INTERFACE_SERVICES` in
 `aws/sample_fields.py` lists the descriptions it knows. AWS names no resource on
-the interfaces of RDS, DMS, and Redshift, nor on those of a service that is not
+the interfaces of RDS, DMS, and Redshift, on those a load balancer reserves, nor on those of a service that is not
 in the list. Such an interface is stored with an empty name, and the map shows
 its interface id. An interface with no known service is EC2 when it is attached
 to an instance, and `Other` when it is not.
+
+Lambda functions with the same subnet and security groups can share one
+interface. AWS does not document which function its description names, so the
+stored name can be one of several.
 
 A prefix list stores its first 1,000 ranges, `MAX_RANGES`. Its count, and the
 flag that says it holds an all-addresses range, cover the whole list.

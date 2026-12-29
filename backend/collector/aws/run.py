@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
-from common.collector_status import ALL_ACCOUNTS_FAILED, alert
+from common.collector_status import ALL_ACCOUNTS_FAILED, INFO, alert
 
 from .fetch import AccountSession, _has_route_table_data, _paginate
 from .sessions import DEPLOY_LOCAL, FAILED, NO_PROFILE, OK, SessionError
@@ -53,12 +53,18 @@ class RunReport:
     missing_actions: dict[str, list[str]] = field(default_factory=dict)
     # Critical alert kinds (common.collector_status), in the order found.
     alerts: list[str] = field(default_factory=list)
+    # Info alert kinds: how the cycle was set up, not a problem.
+    notes: list[str] = field(default_factory=list)
     # Seconds between timed cycles, 0 for manual; unset for a one-shot run.
     interval_seconds: int | None = None
 
     def add_alert(self, kind: str) -> None:
         if kind not in self.alerts:
             self.alerts.append(kind)
+
+    def add_note(self, kind: str) -> None:
+        if kind not in self.notes:
+            self.notes.append(kind)
 
     def finish_alerts(self) -> None:
         """A cycle that had accounts and opened none is an outage, not a gap."""
@@ -109,6 +115,8 @@ class RunReport:
             self.missing_actions.setdefault(account_id, actions)
         for kind in other.alerts:
             self.add_alert(kind)
+        for kind in other.notes:
+            self.add_note(kind)
 
     def _account_row(self, row: dict[str, Any]) -> dict[str, Any]:
         actions = self.missing_actions.get(row["accountId"])
@@ -122,7 +130,7 @@ class RunReport:
             "finishedAt": self.finished_at,
             "accounts": [self._account_row(r) for r in sorted(self.accounts.values(), key=lambda r: r["accountId"])],
             "missingOwners": sorted(self.missing_owners.values(), key=lambda r: r["tgwId"]),
-            "alerts": [alert(kind) for kind in self.alerts],
+            "alerts": [*(alert(kind) for kind in self.alerts), *(alert(kind, INFO) for kind in self.notes)],
         }
         if self.interval_seconds is not None:
             body["intervalSeconds"] = self.interval_seconds

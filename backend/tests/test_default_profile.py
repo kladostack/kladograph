@@ -5,7 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from collector.aws.sessions import NEEDS_LOGIN, NO_PROFILE, LocalSessions, SessionError
+from collector.aws import modes
+from collector.aws.fetch import AccountSession
+from collector.aws.run import RunReport
+from collector.aws.sessions import NEEDS_LOGIN, NO_PROFILE, LocalSessions, ServerSessions, SessionError
 
 SSO_PROFILE = """[sso-session example]
 sso_start_url = https://example.invalid/start
@@ -116,3 +119,60 @@ def test_an_empty_aws_profile_as_compose_passes_it_is_no_profile(aws_config: Pat
     sessions = make_sessions("local", None, profile="")
     assert "AWS_PROFILE" not in os.environ
     assert sessions.account_ids() == ["111111111111", "222222222222"]
+
+
+# -- the notice for one account picked by a profile --------------------------
+KEYS = "aws_access_key_id = placeholder\naws_secret_access_key = placeholder\n"
+CHOSEN, DEFAULT = "one-account-chosen-profile", "one-account-default-profile"
+
+
+@pytest.fixture
+def opens_first_account(monkeypatch) -> None:
+    monkeypatch.setattr(LocalSessions, "current", lambda _self: AccountSession(None, "111111111111", "example"))
+
+
+def _notes(sessions) -> list[str]:
+    report = RunReport("aws", sessions.mode, modes.SCAN)
+    modes._ids(sessions, report)
+    assert [a["level"] for a in report.to_dict()["alerts"]] == ["info"] * len(report.notes)
+    return report.notes
+
+
+@pytest.mark.parametrize("profile, credentials, kind, reason", [
+    ("example-a", "", CHOSEN, "AWS_PROFILE is set"),
+    ("", f"[default]\n{KEYS}", DEFAULT, "the default profile has credentials"),
+])
+def test_one_account_because_of_a_profile_is_noted_and_logged(
+    aws_config: Path, opens_first_account, caplog, profile, credentials, kind, reason,
+) -> None:
+    _two_accounts(aws_config)
+    (aws_config.parent / "credentials").write_text(credentials)
+    with caplog.at_level("INFO"):
+        assert _notes(LocalSessions(None, profile)) == [kind]
+    assert reason in caplog.text and "list the accounts" in caplog.text
+
+
+def test_a_profile_with_credentials_and_no_account_may_be_another_one(aws_config: Path, opens_first_account) -> None:
+    aws_config.write_text(SSO_PROFILE.format(name="profile example-a"))
+    assert _notes(LocalSessions(None, "example-a")) == []
+    (aws_config.parent / "credentials").write_text(f"[example-c]\n{KEYS}")
+    assert _notes(LocalSessions(None, "example-a")) == [CHOSEN]
+
+
+def test_the_only_profile_leaves_nothing_out(aws_config: Path, opens_first_account) -> None:
+    (aws_config.parent / "credentials").write_text(f"[default]\n{KEYS}")
+    assert _notes(LocalSessions(None)) == []
+
+
+def test_no_note_with_a_list_every_account_or_server_mode(aws_config: Path, opens_first_account) -> None:
+    _two_accounts(aws_config)
+    assert _notes(LocalSessions(["111111111111"], "example-a")) == []
+    assert _notes(LocalSessions(None)) == []
+    assert _notes(ServerSessions(["111111111111"], "ReadOnly")) == []
+
+
+def test_no_note_when_the_profile_does_not_open(aws_config: Path) -> None:
+    _two_accounts(aws_config)
+    report = RunReport("aws", "local", modes.SCAN)
+    assert modes._ids(LocalSessions(None, "example-x"), report) == []
+    assert report.notes == []

@@ -16,7 +16,7 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable, Iterator
+from typing import Callable, Iterator, Sequence
 
 from common import collector_status
 from common.config import Settings, get_settings
@@ -69,11 +69,36 @@ def live_sessions(settings: Settings) -> SessionSource:
 
 def _ids(sessions: SessionSource, report: RunReport) -> list[str]:
     try:
-        return sessions.account_ids()
+        ids = sessions.account_ids()
+        _note_one_account(sessions, report)
+        return ids
     except SessionError as exc:
         logger.warning("No account to collect (%s): %s", exc.kind, exc.hint)
         report.set_account("current", exc.kind, exc.hint, exc.source, sso_session=exc.sso_session)
         return []
+
+
+# Why one profile picked the only account, and what to do about it, for the log.
+# The map has its own wording (frontend/src/providers/aws/alertNotes.ts).
+_ONE_ACCOUNT_LOG = {
+    collector_status.ONE_ACCOUNT_CHOSEN_PROFILE: (
+        "AWS_PROFILE is set (aws.profile in Helm)",
+        "list the accounts to collect, or clear AWS_PROFILE",
+    ),
+    collector_status.ONE_ACCOUNT_DEFAULT_PROFILE: (
+        "the default profile has credentials",
+        "list the accounts to collect",
+    ),
+}
+
+
+def _note_one_account(sessions: SessionSource, report: RunReport) -> None:
+    kind = sessions.one_account_reason() if isinstance(sessions, LocalSessions) else None
+    if kind is None:
+        return
+    reason, fix = _ONE_ACCOUNT_LOG[kind]
+    logger.info("No account list and %s, so only the account of that profile is collected; for more, %s", reason, fix)
+    report.add_note(kind)
 
 
 def _publish_logins(pending: list[dict]) -> None:
@@ -86,11 +111,11 @@ def _publish_logins(pending: list[dict]) -> None:
         logger.exception("Could not publish the pending sign-in")
 
 
-def _mark_running(accounts: int, *, long_run: bool = False) -> None:
+def _mark_running(accounts: int, *, long_run: bool = False, notes: Sequence[str] = ()) -> None:
     """Tell readers a cycle has started; a first fill of the map is a long one."""
     try:
         long_run = long_run or graph_writer.graph_is_empty(PROVIDER)
-        collector_status.mark_running(PROVIDER, accounts=accounts, long_run=long_run)
+        collector_status.mark_running(PROVIDER, accounts=accounts, long_run=long_run, notes=notes)
     except Exception:  # noqa: BLE001 - the cycle itself does not need it
         logger.exception("Could not publish the running cycle")
 
@@ -198,7 +223,7 @@ def scan_cycle(interval: int | None = None, should_stop: Callable[[], bool] | No
         write(graph, session.account_id)
 
     ids = _ids(sessions, report)
-    _mark_running(len(ids))
+    _mark_running(len(ids), notes=report.notes)
     try:
         with _progress(ids, report):
             AccountRun(sessions, regions, handle, report, should_stop=should_stop).run(ids)

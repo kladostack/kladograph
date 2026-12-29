@@ -141,3 +141,18 @@ test("errors say when the collector tries again", () => {
   assert.match(alerts[0].note, /tries again on its next collection, every 3 hours\./);
   assert.match(alerts[1].note, /due every 3 hours/);
 });
+
+test("a provider's own note replaces the shared one, which names no provider", () => {
+  for (const kind of ["one-account-chosen-profile", "one-account-default-profile"]) {
+    const noteFor = (provider: string) =>
+      collectorAlerts(
+        { provider, updatedAt: 1, accounts: [], missingOwners: [], alerts: [{ kind, level: "info" }] },
+        { apiDown: false, streamDown: false },
+      )[0];
+    assert.equal(noteFor("aws").title, "Only one account collected");
+    assert.equal(noteFor("aws").level, "info");
+    assert.match(noteFor("aws").note, /AWS.*list the accounts/);
+    assert.equal(noteFor("other").note, ALERT_TEXT[kind].note(null));
+    assert.doesNotMatch(noteFor("other").note, /AWS/);
+  }
+});
