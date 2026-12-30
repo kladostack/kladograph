@@ -37,13 +37,14 @@ and **Egress** for traffic out of it.
 
 ![The rules of a Network ACL](images/network-acl.png)
 
-AWS reads the rules from the top, and the first match decides. In the picture, rule
-90 denies `TCP 22` from `172.18.0.0/20`. Rule 100 allows `TCP 5432` from the
-VPC. The last rule, marked with a star, denies everything else.
+AWS reads the rules from the top, and the first match decides. In the picture, **Ingress** rule
+310 denies `TCP 23` from anywhere. Rule 380 allows `TCP 2049` from `10.37.0.0/19`,
+the range of the VPC. The last rule, marked with a star, denies everything else.
 
 A Network ACL does not remember a connection. The replies need a rule of their
-own in the other direction. In the picture, that is the **Egress** rule for
-`TCP 1024-65535`.
+own in the other direction. In the picture, **Egress** rule 320 lets
+the Subnet open HTTPS connections, and **Ingress** rule 410 for `TCP 1024-65535` lets
+the replies back in.
 
 ## Read a Security Group
 
@@ -73,9 +74,9 @@ is why a group with no outbound rules can still answer.
 | Contains `0.0.0.0/0`, so it is open to the internet | The rule names a prefix list, and that list holds every address |
 | First 1,000 of a larger number | The prefix list is longer than the map stores |
 
-In the picture, `solo-prod-app-db` accepts `solo-prod-app-backup` on `TCP 5432`.
-The backup group has no outbound rule for it, so the box says that it is
-blocked.
+In the picture, `core-prod-app-platform-gateway` accepts
+`core-prod-app-platform-baseline` on `TCP 8500`. The baseline group has no outbound rule
+for it, so the box says that it is blocked.
 
 ### What uses a group
 
