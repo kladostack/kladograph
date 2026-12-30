@@ -112,6 +112,20 @@ test.describe("Direct Connect", () => {
     expect(await page.evaluate(() => (window as unknown as { __moves: number }).__moves)).toBeLessThan(12);
   });
 
+  test("a quick move from an object to a button over the map puts its path out", async ({ page }) => {
+    const map = await openMap(page);
+    await map.waitForLabel("DirectConnect", 6);
+    const p = await map.pointOf(NETWORKS);
+    const button = (await page.getByRole("button", { name: "Magnifier" }).boundingBox())!;
+    const lit = () => map.eval<number>("return cy.nodes('.hovered').length");
+    await page.mouse.move(p.x, p.y);
+    await expect.poll(lit).toBeGreaterThan(0);
+    // One move over empty map, then the button, with no rest between them.
+    await page.mouse.move(68, 522);
+    await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
+    await expect.poll(lit).toBe(0);
+  });
+
   test("closing a card brings back the same view", async ({ page }) => {
     const map = await openMap(page);
     await map.waitForLabel("DirectConnect", 6);

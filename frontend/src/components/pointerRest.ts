@@ -53,6 +53,9 @@ export function attachPointerRest(host: HTMLElement): () => void {
       return;
     }
     last = nextSample(last, e.clientX, e.clientY, e.timeStamp);
+    // Onto a button over the map: the map hears where the pointer left it, or
+    // the object it came from would stay lit.
+    if (held && held.target !== e.target) deliver();
     drop();
     if (!isPassing(last)) return;
     e.stopPropagation();

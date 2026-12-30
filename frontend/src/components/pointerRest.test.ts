@@ -70,7 +70,7 @@ function pointer(t: TestContext) {
     win.on.get("mousemove")!({ isTrusted: true, buttons: 0, target: map, clientX: x, clientY: 0, timeStamp: at, stopPropagation: () => (passed = false), ...more });
     return passed;
   };
-  return { map, win, move, detach };
+  return { map, win, move, detach, button: new El() };
 }
 
 test("moves are held while the pointer passes, and the last one arrives when it rests", (t) => {
@@ -92,6 +92,17 @@ test("a press gets the held move first, and leaving the map drops it", (t) => {
   map.on.get("mouseleave")!();
   t.mock.timers.tick(REST_MS);
   assert.deepEqual(map.got, [40]);
+});
+
+test("going onto a button over the map delivers the last move on the map first", (t) => {
+  const { map, move, button } = pointer(t);
+  map.contains = () => true;
+  move(0);
+  move(40);
+  move(90, { target: button });
+  assert.deepEqual(map.got, [40]);
+  t.mock.timers.tick(REST_MS);
+  assert.deepEqual([map.got, button.got], [[40], [90]]);
 });
 
 test("a drag and a scripted move are never held, and nothing listens after the end", (t) => {
