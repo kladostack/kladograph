@@ -375,7 +375,9 @@ whether by opening cards, a manual zoom or pan, or a layout change. The prompt
 is a 64px navy tile with the Fit icon only, and its tooltip reads "Fit to
 Screen". It is checked once the view has been still for a moment, not during a
 drag or a wheel zoom. A click on it, or Fit in the toolbar, fits the view, and
-the prompt goes. It stays while the drawing still passes the canvas, so other
+the prompt goes. In a provider's overview, a fit with a card open may also arrange
+cards again, as the [AWS layout](layout/aws.md#fit-to-screen-with-a-card-open)
+describes. The prompt stays while the drawing still passes the canvas, so other
 clicks and Escape leave it. It sits inside the canvas and never spills out. Its
 class is `fit-prompt`.
 

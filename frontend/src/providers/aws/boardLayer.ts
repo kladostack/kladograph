@@ -57,10 +57,8 @@ const TIER_ICONS: Record<string, string> = {
 // Open / close motion. Geometry eases out; what is new fades in at the end,
 // what is gone fades out at the start.
 export const TWEEN_MS = 320;
-// An overview core card opening or closing: slower, so the eye can follow it.
-export const CARD_TWEEN_MS = 560;
-// The package's cards sliding to other lines, with the zoom: slow enough to
-// follow a card to its new place.
+// An overview core card opening or closing, and Fit to Screen with one open:
+// slow enough to follow a card to its new place.
 export const SLIDE_MS = 1500;
 // A slide's clock starts with Cytoscape's first render, or after this long.
 const SLIDE_WAIT_MS = 100;

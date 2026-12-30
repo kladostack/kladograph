@@ -134,6 +134,7 @@ test.describe("Direct Connect", () => {
     await page.mouse.click(title.x, title.y);
     await expect.poll(() => placed(map)).not.toBe(before);
     await page.getByRole("button", { name: "Isolate open card" }).waitFor();
+    await expect.poll(() => map.sliding()).toBe(false);
     await page.mouse.click(title.x, title.y);
     await expect.poll(() => placed(map)).toBe(before);
   });

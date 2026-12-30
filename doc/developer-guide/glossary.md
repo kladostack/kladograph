@@ -32,7 +32,7 @@ Terms that only one cloud has are on that provider's page under
 | Pane | The card an icon of the left menu opens over the canvas. | |
 | Seam | A panel's inner edge, against the canvas. Dragging it sets the panel width. | `usePanelDrag.ts` |
 | Canvas | The middle rectangle between the two panels, from under the toolbar to the bottom of the window. The drawing lives here. | `graph-container` in the dynamic view, `x-view` in the explorer |
-| Fit | Zooming so every visible object is on the canvas. It runs on load, refresh, Fit, and canvas resize. | `fit()` |
+| Fit | Zooming so every visible object is on the canvas. It runs on load, refresh, Fit, and canvas resize. On the overview with a card open, it may also arrange the package again. | `fit()` |
 | Filter pane | The left menu pane with one checkbox group per filter category. | `FilterPane` in `SideMenu.tsx` |
 | Flyout | A left menu pane. It is a card over the canvas next to its icon, as tall as its fields, and its icon is drawn as the card's tab. | `menu-flyout`, `is-attached` |
 | Filter group | One category in the Filter pane, with a folding header, a checkbox, and its tags. | `fgroup` |
@@ -98,6 +98,8 @@ Terms that only one cloud has are on that provider's page under
 | Toggle | The round double-chevron button at the right end of a title strip. Down on light violet means collapsed. Up on solid violet means open. | `cgw-toggle` |
 | Launch tab | The `Explore` handle attached outside an open card's right edge, starting where its title strip ends, on the backbone tiers only. It opens the account's detailed view, and is never on a collapsed card. | `cgw-launch` |
 | Card line | The other cards of an open card's row. They stay in place, and the open card takes the line directly under them. | `CgwLine` |
+| Package | The lowest two tiers of the core table, whose lines Fit to Screen fills again together while a card is open. | `PACKAGE_TIERS`, `packageFill.ts` |
+| Fixed line | The card line of the open card while the package is filled again. It keeps its cards, and no card passes it. | `PackageFill.fixed` |
 | Placeholder | The slot in a card line where the open card sat. It is a step darker than the canvas, with a dashed outline. | `cgw-slot` |
 | Expander | A bullet in the middle of an open card's placeholder, and a straight line from it to the open card's edge, in the open card's border colour. | `cgw-expander`, `cgw-expander-dot` |
 | Parked row | A row that is tucked into a collapsed card, or not revealed on the ingress table. It stays in the graph but waits off-canvas, transparent. | `PARKED`, `card-tucked`, `lr-off` |

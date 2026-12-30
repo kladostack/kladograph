@@ -133,7 +133,7 @@ are in this table.
 | Ctrl or Cmd and the mouse wheel, or a touchpad pinch | Zoom at the pointer |
 | Drag the empty canvas | Pan |
 | **Magnifier**, the first tile in the canvas's bottom-left corner | A round lens follows the pointer and shows the map larger. Hover and click work as usual on the object at its centre. Escape or the tile again turns it off |
-| Fit, in the toolbar | Show everything |
+| Fit, in the toolbar | Show everything. With a [card open](dynamic-map.md#open-a-card), it also arranges the lowest cards again to use the free width |
 | Alt, held | See and click through the Resource Detail window and the Legend |
 | Escape | Close the window or panel opened last, then the next one, then clear the selection |
 | 1, 2, or 3 | Open the Dynamic map, the Account tree, or IPAM |

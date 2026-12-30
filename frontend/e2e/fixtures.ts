@@ -115,6 +115,14 @@ export class MapCanvas {
       return null;`, { selector });
   }
 
+  /**
+   * True while the overview slides. The browser then moves Cytoscape's picture,
+   * so its surface has a transform. A click in a slide only ends it.
+   */
+  sliding(): Promise<boolean> {
+    return this.eval<boolean>("return !!cy.container().querySelector('canvas').parentElement.style.transform");
+  }
+
   async click(selector: string, which: "first" | "last" = "first"): Promise<string> {
     const p = await this.pointOf(selector, which);
     await this.page.mouse.click(p.x, p.y);

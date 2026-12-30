@@ -103,12 +103,22 @@ A card starts closed, with only the account's name. Click its title to open
 it. Its regions and objects show, together with the cards of related
 accounts. One card is open at a time.
 
+An open card makes the board taller, so part of it can pass the edge of the canvas.
+Click **Fit to Screen** to see everything. With a card open, it also puts more cards
+on each line of the two lowest tiers when that makes the map larger. The line of the
+open card stays as it is, and the other cards keep their alphabetic order.
+
+For example, open `core-prod` and click **Fit to Screen**. The cards slide to their
+new lines. Click the title of another card to open that one instead, and the map fits
+itself again. Click the title of the open card to close it, and the board returns to
+the way it was.
+
 While a card is open, the **Isolate open card** tile in the canvas's
 bottom-left corner keeps only that card and its related cards on the board.
 The board then fits the canvas, so everything on it is larger. Press Escape or
 click **Exit isolate** to get the whole board back exactly as it was.
 
-![An open card with its Explore tab](images/open-card.png)
+![An open card after Fit to Screen, with its Explore tab](images/open-card.png)
 
 ### Hover and click
 

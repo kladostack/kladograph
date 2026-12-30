@@ -31,9 +31,8 @@ export function IsolateGlyph() {
 export function MagnifierGlyph() {
   return (
     <svg viewBox="0 0 20 20" aria-hidden="true">
-      <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
-      <path d="M12.6 12.6 17 17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-      <path d="M6 8.5h5M8.5 6v5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      <circle cx="8.25" cy="8.25" r="6.6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M13.2 13.2 17.7 17.7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
     </svg>
   );
 }
