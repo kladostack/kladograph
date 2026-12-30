@@ -9,6 +9,7 @@ import { LIGHT_BOARD, type BoardPalette } from "./boardPalette";
 import { DRAWN_ICONS } from "./icons";
 import { DX_TITLE, DXGW_TITLE, VPC_ONLY_TIER_TITLE } from "./litRules";
 import type { BoardScene, SceneItem } from "./boardScene";
+import { pairWires, slidePath, type Arrangement } from "./boardSlide";
 import { MovingTraffic, stretches, type Arrows, type Comet } from "./movingTraffic";
 import { SecurityObjects } from "./securityObjects";
 
@@ -32,7 +33,7 @@ import { SecurityObjects } from "./securityObjects";
 // ends. The blur is composited, so it costs no work per frame here.
 
 import { BOARD_FONT as FONT, ROW_FONT, VPC_TILE_PAD } from "../../style";
-import { circuitCount, LAYER_TEXT_CANDIDATES, layerTextLabel, layerTextRule } from "./layerText";
+import { circuitCount, LAYER_TEXT_CANDIDATES, layerTextLabel, layerTextRule, type TextNode } from "./layerText";
 const PIN_SRC = "/icons/region-pin.svg";
 // Icon before a tier title. A file that is not installed draws no icon.
 const TIER_ICON_SIZE = 36;
@@ -58,6 +59,11 @@ const TIER_ICONS: Record<string, string> = {
 export const TWEEN_MS = 320;
 // An overview core card opening or closing: slower, so the eye can follow it.
 export const CARD_TWEEN_MS = 560;
+// The package's cards sliding to other lines, with the zoom: slow enough to
+// follow a card to its new place.
+export const SLIDE_MS = 1500;
+// A slide's clock starts with Cytoscape's first render, or after this long.
+const SLIDE_WAIT_MS = 100;
 const FADE_OUT_END = 0.3;
 const FADE_IN_START = 0.6;
 const WIRE_FADE_OUT_END = 0.25;
@@ -107,6 +113,13 @@ export interface Ghost {
   h: number;
   look: RowLook;
   node?: NodeLook;
+  // The row's own name moves with it, drawn the way it is at rest.
+  textOf?: string;
+}
+
+export interface View {
+  zoom: number;
+  pan: { x: number; y: number };
 }
 
 // One VPC tile on a turning VPCBelt: drawn from its look at every x the
@@ -159,8 +172,23 @@ interface Tween {
   // and back in. `steadyOld` are those old copies, not drawn.
   steady: Map<SceneItem, Box>;
   steadyOld: Set<SceneItem>;
+  // A slide: the layer moves the view, and wires go to their new places.
+  slide: Slide | null;
   onFrame: (eased: number, raw: number) => void;
   onDone: () => void;
+}
+
+interface Slide {
+  from: View;
+  to: View;
+  // Until Cytoscape has drawn the rows that stay.
+  waiting: boolean;
+  // Wires that are gone, and where they end.
+  leave: Map<SceneItem, Box>;
+  // The open cards where they end: what is in one is drawn in front.
+  frontTo: Box[];
+  // Lit Direct Connect paths before the change, by key.
+  dxFrom: Map<string, DxLit>;
 }
 
 // Lit flows: line width, arrow pattern (dash, gap), arrow head size, and
@@ -196,6 +224,10 @@ function show(canvas: HTMLCanvasElement, on: boolean): void {
 
 export function easeOutCubic(t: number): number {
   return 1 - (1 - t) ** 3;
+}
+
+function easeInOutSine(t: number): number {
+  return (1 - Math.cos(Math.PI * t)) / 2;
 }
 
 function clamp01(v: number): number {
@@ -320,7 +352,16 @@ export class BoardLayer {
   private raf = 0;
   private tweenRaf = 0;
   private dpr = 1;
+  // The view Cytoscape's canvases were last drawn at.
+  private drawn: View | null = null;
+  private endInput: (() => void) | null = null;
   private readonly onRender = () => {
+    this.drawn = { zoom: this.cy.zoom(), pan: { ...this.cy.pan() } };
+    const slide = this.tween?.slide;
+    if (this.tween && slide?.waiting) {
+      slide.waiting = false;
+      this.tween.start = performance.now();
+    }
     // The real row is drawn in this frame: the held belt frame can go.
     if (this.belt?.holding) this.dropBelt();
     if (this.ghostRelease) {
@@ -396,6 +437,7 @@ export class BoardLayer {
     cancelAnimationFrame(this.tweenRaf);
     window.clearTimeout(this.pulseWait);
     window.clearTimeout(this.ghostRelease);
+    this.endInput?.();
     this.scene.onChange(null);
     this.cy.off("render", this.onRender);
     this.cy.off("add remove", this.dropTextNodes);
@@ -449,7 +491,7 @@ export class BoardLayer {
   }
 
   // Geometry of every keyed item, and the items themselves, before a change.
-  snapshot(): { from: Map<string, Box>; items: SceneItem[] } {
+  snapshot(): { from: Map<string, Box>; items: SceneItem[]; folds: Arrangement["folds"] } {
     const from = new Map<string, Box>();
     const items = this.scene.all();
     const t = this.tween;
@@ -457,13 +499,13 @@ export class BoardLayer {
       const key = keyOf(item);
       if (key) from.set(key, t ? this.boxAt(item, this.progress()) : { x: item.x, y: item.y, w: item.w, h: item.h, open: openOf(item) });
     }
-    return { from, items };
+    return { from, items, folds: this.scene.folds() };
   }
 
   // Runs one open / close. `onFrame` moves what Cytoscape owns (the pan);
   // `onDone` puts the real rows back. Ghost rows stand in for them meanwhile.
   play(
-    before: { from: Map<string, Box>; items: SceneItem[] },
+    before: ReturnType<BoardLayer["snapshot"]>,
     ghosts: Ghost[],
     cyDriven: boolean,
     movingCards: ReadonlySet<string>,
@@ -472,12 +514,26 @@ export class BoardLayer {
     focus: readonly FocusBox[] = [],
     duration = TWEEN_MS,
     blur = true,
+    // The view moves from one to the other here. Cytoscape is already at `to`
+    // and is not drawn again until the end.
+    view: { from: View; to: View } | null = null,
   ): void {
     this.finish();
     window.clearTimeout(this.ghostRelease);
     this.ghostRelease = 0;
     this.ghosts = ghosts;
-    const { steady, steadyOld } = pairSteady(before.items, this.scene.all());
+    const now = this.scene.all();
+    const wires = view ? pairWires(before, { items: now, folds: this.scene.folds() }) : null;
+    const { steady, steadyOld } = wires
+      ? pairSteady(
+          before.items.filter((i) => typeof i.data("wireKey") !== "string"),
+          now.filter((i) => typeof i.data("wireKey") !== "string"),
+        )
+      : pairSteady(before.items, now);
+    const still = (b: { x: number; y: number; w: number; h: number }): Box => ({ ...b, open: 0 });
+    wires?.enter.forEach((box, item) => steady.set(item, still(box)));
+    const dxFrom = new Map<string, DxLit>();
+    if (view) for (const i of before.items) if (i.cls.has(DX_LIT_CLASS)) dxFrom.set(String(i.data("key")), i.data("lit") as DxLit);
     this.tween = {
       start: performance.now(),
       from: before.from,
@@ -488,15 +544,27 @@ export class BoardLayer {
       duration,
       steady,
       steadyOld,
+      slide: view && {
+        ...view,
+        waiting: true,
+        leave: new Map([...wires!.leave].map(([item, box]) => [item, still(box)])),
+        frontTo: now.filter((i) => i.cls.has("core-card") && movingCards.has(String(i.data("cardKey") ?? ""))).map(still),
+        dxFrom,
+      },
       onFrame,
       onDone,
     };
     if (blur) this.host.classList.add(BLUR_CLASS);
+    if (view) this.endOnInput();
     const step = () => {
       const t = this.tween;
       if (!t) return;
+      if (t.slide?.waiting && performance.now() - t.start > SLIDE_WAIT_MS) {
+        t.slide.waiting = false;
+        t.start = performance.now();
+      }
       const raw = this.progress();
-      t.onFrame(easeOutCubic(raw), raw);
+      t.onFrame(this.eased(raw), raw);
       if (raw >= 1) {
         this.end();
         return;
@@ -505,6 +573,40 @@ export class BoardLayer {
       this.tweenRaf = requestAnimationFrame(step);
     };
     step();
+  }
+
+  // The reader's own click or wheel ends a slide at once: the board is where
+  // it will be, so the next one lands on what is under the pointer.
+  private endOnInput(): void {
+    const surface = this.cy.container();
+    const press = (e: Event) => {
+      if (surface?.contains(e.target as Node)) e.stopPropagation();
+      this.finish();
+    };
+    const wheel = () => this.finish();
+    const at = { capture: true, passive: true } as const;
+    this.host.addEventListener("mousedown", press, at);
+    this.host.addEventListener("touchstart", press, at);
+    this.host.addEventListener("wheel", wheel, at);
+    this.endInput = () => {
+      this.host.removeEventListener("mousedown", press, at);
+      this.host.removeEventListener("touchstart", press, at);
+      this.host.removeEventListener("wheel", wheel, at);
+      this.endInput = null;
+    };
+  }
+
+  // Cytoscape's canvases hold one picture, drawn at the end view. The browser
+  // moves it with the rest of the board.
+  private placeSurface(view: View): void {
+    const surface = this.cy.container()?.querySelector("canvas")?.parentElement;
+    if (!surface) return;
+    const at = this.drawn;
+    const k = at ? view.zoom / at.zoom : 1;
+    const x = at ? view.pan.x - at.pan.x * k : 0;
+    const y = at ? view.pan.y - at.pan.y * k : 0;
+    surface.style.transformOrigin = "0 0";
+    surface.style.transform = this.tween?.slide ? `translate(${x}px, ${y}px) scale(${k})` : "";
   }
 
   // Turns a VPCBelt: the tiles are drawn on the front canvas, clipped to
@@ -607,6 +709,8 @@ export class BoardLayer {
     const t = this.tween;
     if (!t) return;
     this.tween = null;
+    this.endInput?.();
+    if (t.slide) this.placeSurface(t.slide.to);
     this.host.classList.remove(BLUR_CLASS);
     // The real rows come back now; the ghosts go in the render that draws
     // them, or shortly after if Cytoscape has nothing to draw.
@@ -624,7 +728,23 @@ export class BoardLayer {
 
   private progress(): number {
     const t = this.tween;
+    if (t?.slide?.waiting) return 0;
     return t ? clamp01((performance.now() - t.start) / t.duration) : 1;
+  }
+
+  private eased(raw: number): number {
+    return this.tween?.slide ? easeInOutSine(raw) : easeOutCubic(raw);
+  }
+
+  // The view being drawn: Cytoscape's, or a slide's own.
+  private viewNow(): View {
+    const slide = this.tween?.slide;
+    if (!slide) return { zoom: this.cy.zoom(), pan: this.cy.pan() };
+    const e = this.eased(this.progress());
+    return {
+      zoom: lerp(slide.from.zoom, slide.to.zoom, e),
+      pan: { x: lerp(slide.from.pan.x, slide.to.pan.x, e), y: lerp(slide.from.pan.y, slide.to.pan.y, e) },
+    };
   }
 
   private boxAt(item: SceneItem, raw: number): Box {
@@ -632,8 +752,11 @@ export class BoardLayer {
     const t = this.tween;
     const key = keyOf(item);
     const from = t ? (key ? t.from.get(key) : t.steady.get(item)) : undefined;
-    if (!from) return to;
-    const e = easeOutCubic(raw);
+    return from ? this.between(from, to, raw) : to;
+  }
+
+  private between(from: Box, to: Box, raw: number): Box {
+    const e = this.eased(raw);
     return {
       x: lerp(from.x, to.x, e),
       y: lerp(from.y, to.y, e),
@@ -644,8 +767,9 @@ export class BoardLayer {
   }
 
   private draw(): void {
-    const zoom = this.cy.zoom();
-    const pan = this.cy.pan();
+    const now = this.viewNow();
+    const { zoom, pan } = now;
+    if (this.tween?.slide) this.placeSurface(now);
     const view = { w: this.host.clientWidth, h: this.host.clientHeight };
     this.objectText(this.textCtx, zoom, pan, view, true);
     this.paint(this.backCtx, zoom, pan, view, false);
@@ -726,6 +850,7 @@ export class BoardLayer {
         if (from) movingFrom.push(from);
       }
     }
+    const slide = t?.slide ?? null;
     const inside = (boxes: Box[], x: number, y: number) =>
       boxes.some((b) => Math.abs(x - b.x) <= b.w / 2 && Math.abs(y - b.y) <= b.h / 2);
     type Entry = { item: SceneItem; box: Box; alpha: number; front: boolean };
@@ -744,16 +869,21 @@ export class BoardLayer {
       let box = this.boxAt(item, raw);
       // A band with `spanView` runs edge to edge of the canvas at any pan.
       if (item.data("spanView") === true) box = { ...box, x: (vx1 + vx2) / 2, w: vx2 - vx1 };
-      if (visible(box)) entries.push({ item, box, alpha, front: !!t && inside(movingNow, box.x, box.y) });
+      // In a slide other cards pass the open one, so what belongs to it is told
+      // by where it ends.
+      const front = slide ? inside(slide.frontTo, item.x, item.y) : !!t && inside(movingNow, box.x, box.y);
+      if (visible(box)) entries.push({ item, box, alpha, front });
     }
     if (t) {
       for (const item of t.oldItems) {
         const key = keyOf(item);
         if ((key && present.has(key)) || t.steadyOld.has(item)) continue;
+        const goes = slide?.leave.get(item);
         const end = isWire(item) || !key ? WIRE_FADE_OUT_END : FADE_OUT_END;
-        const alpha = 1 - clamp01(raw / end);
+        const alpha = goes ? 1 : 1 - clamp01(raw / end);
         if (alpha <= 0) continue;
-        const box = { x: item.x, y: item.y, w: item.w, h: item.h, open: openOf(item) };
+        const was = { x: item.x, y: item.y, w: item.w, h: item.h, open: openOf(item) };
+        const box = goes ? this.between(was, goes, raw) : was;
         if (visible(box)) entries.push({ item, box, alpha, front: inside(movingFrom, box.x, box.y) });
       }
     }
@@ -772,8 +902,19 @@ export class BoardLayer {
     pass((i) => i.cls.has(TIER_BAND_CLASS), (e) => this.fill(e.box, this.palette.tierBand, 1));
     pass((i) => i.cls.has(DX_BOX_CLASS), (e) => this.dxBox(e.item, e.box));
     pass((i) => i.cls.has("cgw-rule"), (e) => this.rule(e.item, e.box));
-    pass((i) => i.cls.has("cgw-account"), (e) => this.account(e.item, e.box));
-    pass((i) => i.cls.has("cgw-slot"), (e) => this.slot(e.box));
+    // Cards pass over wires and placeholders in a slide, each with its toggle.
+    const toggles = new Map<string, Entry>();
+    if (slide) {
+      this.slideWires(entries, back);
+      pass((i) => i.cls.has("cgw-slot"), (e) => this.slot(e.box));
+      for (const e of entries) if (e.item.cls.has("cgw-toggle")) toggles.set(String(e.item.data("cardKey")), e);
+    }
+    pass((i) => i.cls.has("cgw-account"), (e) => {
+      this.account(e.item, e.box);
+      const toggle = toggles.get(String(e.item.data("cardKey")));
+      if (toggle) this.toggle(toggle.item, toggle.box);
+    });
+    if (!slide) pass((i) => i.cls.has("cgw-slot"), (e) => this.slot(e.box));
     pass((i) => i.cls.has("cgw-region"), (e) => this.region(e.item, e.box));
     pass((i) => i.cls.has("acct-plate"), (e) => this.plate(e.box));
     pass((i) => i.cls.has("cgw-title"), (e) => this.title(e.item, e.box));
@@ -781,10 +922,12 @@ export class BoardLayer {
     pass((i) => i.cls.has("cgw-pin"), (e) => this.pinIcon(e.box));
     pass((i) => i.cls.has("cgw-launch"), (e) => this.launch(e.item, e.box));
     pass((i) => i.cls.has("vpc-slot"), (e) => this.vpcSlot(e.item, e.box));
-    pass((i) => i.cls.has("cgw-toggle"), (e) => this.toggle(e.item, e.box));
     const p = this.palette;
-    pass((i) => i.cls.has("chip-trace"), (e) => this.fill(e.box, p.wire, p.wireAlpha));
-    pass((i) => i.cls.has("chip-via"), (e) => this.dot(e.box, p.wire, p.wireAlpha));
+    if (!slide) {
+      pass((i) => i.cls.has("cgw-toggle"), (e) => this.toggle(e.item, e.box));
+      pass((i) => i.cls.has("chip-trace"), (e) => this.fill(e.box, p.wire, p.wireAlpha));
+      pass((i) => i.cls.has("chip-via"), (e) => this.dot(e.box, p.wire, p.wireAlpha));
+    }
     const expander = (i: SceneItem) => (i.cls.has("cgw-expander-tgw") ? p.openBorderTgw : p.openBorder);
     pass((i) => i.cls.has("cgw-expander"), (e) => this.fill(e.box, expander(e.item), 1));
     pass((i) => i.cls.has("cgw-expander-dot"), (e) => this.dot(e.box, expander(e.item), 1));
@@ -890,12 +1033,14 @@ export class BoardLayer {
           alpha = 1 - clamp01(raw / FADE_OUT_END);
           at = g.from;
         } else {
-          const e = easeOutCubic(raw);
+          const e = this.eased(raw);
           at = { x: lerp(g.from.x, g.to.x, e), y: lerp(g.from.y, g.to.y, e) };
         }
       } else if (g.kind === "out") continue;
       if (alpha <= 0) continue;
-      const front = !!t && inside(g.kind === "out" ? movingFrom : movingNow, at.x, at.y);
+      const front = slide
+        ? inside(slide.frontTo, g.to.x, g.to.y)
+        : !!t && inside(g.kind === "out" ? movingFrom : movingNow, at.x, at.y);
       const c = front ? this.frontCtx : back;
       this.ctx = c;
       c.globalAlpha = alpha;
@@ -908,6 +1053,33 @@ export class BoardLayer {
     if (t) this.frontDirty = true;
     this.drawBelt();
     show(this.front, this.frontDirty);
+  }
+
+  // Idle wires in a slide, stroked together: where two run into one another
+  // the shared stretch stays one tone.
+  private slideWires(entries: readonly { item: SceneItem; box: Box; alpha: number; front: boolean }[], back: CanvasRenderingContext2D): void {
+    const p = this.palette;
+    const paths = new Map<string, { ctx: CanvasRenderingContext2D; alpha: number; path: Path2D }>();
+    for (const cls of ["chip-trace", "chip-via"]) {
+      for (const e of entries) {
+        if (!e.item.cls.has(cls)) continue;
+        const key = `${cls}|${e.front}|${e.alpha}`;
+        let g = paths.get(key);
+        if (!g) paths.set(key, (g = { ctx: e.front ? this.frontCtx : back, alpha: e.alpha, path: new Path2D() }));
+        const { x, y, w, h } = e.box;
+        if (cls === "chip-trace") g.path.rect(x - w / 2, y - h / 2, w, h);
+        else {
+          g.path.moveTo(x + w / 2, y);
+          g.path.arc(x, y, w / 2, 0, Math.PI * 2);
+        }
+      }
+    }
+    for (const g of paths.values()) {
+      g.ctx.globalAlpha = g.alpha * p.wireAlpha;
+      g.ctx.fillStyle = p.wire;
+      g.ctx.fill(g.path);
+      g.ctx.globalAlpha = 1;
+    }
   }
 
   private row(g: Ghost, at: { x: number; y: number }): void {
@@ -1308,7 +1480,13 @@ export class BoardLayer {
     for (const i of this.scene.board) {
       if (i.cls.has(DX_LIT_CLASS) && focus.has(String(i.data("key")))) out.push(i.data("lit") as DxLit);
     }
-    return out;
+    const slide = this.tween?.slide;
+    if (!slide) return out;
+    const e = this.eased(this.progress());
+    return out.map((lit) => {
+      const from = slide.dxFrom.get(lit.key);
+      return from ? slidePath(from, lit, e) : lit;
+    });
   }
 
   // Lit Direct Connect paths, both views: the look of a lit VPC peering, in a
@@ -1665,11 +1843,23 @@ export class BoardLayer {
     const ctx = this.ctx;
     this.ctx = c;
     let font = "";
+    // A row that slides is parked. Its name is drawn where its ghost is.
+    const sliding = new Map<string, { x: number; y: number }>();
+    if (clear && this.tween?.slide) {
+      const e = this.eased(this.progress());
+      for (const g of this.ghosts) {
+        if (g.textOf) sliding.set(g.textOf, { x: lerp(g.from.x, g.to.x, e), y: lerp(g.from.y, g.to.y, e) });
+      }
+    }
     this.textNodes.forEach((n) => {
       if (n.removed()) return;
       const rule = layerTextRule(n);
       if (!rule) return;
-      const a = rule.anchor(n);
+      const moved = sliding.get(n.id());
+      const at: TextNode = moved
+        ? { hasClass: (c) => n.hasClass(c), data: (k) => n.data(k), position: () => moved, width: () => n.width(), height: () => n.height() }
+        : n;
+      const a = rule.anchor(at);
       const reach = Math.max(n.width(), rule.maxW(n)) / 2 + 40;
       if (a.x + reach < vx1 || a.x - reach > vx2 || a.y + n.height() < vy1 || a.y - n.height() > vy2) return;
       // Parsed style, cached by Cytoscape: no string parsing per frame.
@@ -1695,7 +1885,7 @@ export class BoardLayer {
       c.fillText(this.fit(label, f, rule.maxW(n)), a.x, a.y);
       const circuits = circuitCount(n);
       if (!circuits || !rule.badge) return;
-      const b = rule.badge(n);
+      const b = rule.badge(at);
       c.beginPath();
       c.arc(b.x, b.y, b.r, 0, Math.PI * 2);
       c.fillStyle = this.palette.canvas;

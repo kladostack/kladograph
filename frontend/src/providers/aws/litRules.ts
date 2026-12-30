@@ -459,6 +459,8 @@ export const GlobalViewRelationRule = {
 // Lookups.
 // ---------------------------------------------------------------------------
 
+export const SHARED_TIER_TITLE = "Shared Transit Gateways";
+
 // The board tier of accounts with VPCs and no transit gateway.
 export const VPC_ONLY_TIER_TITLE = "No Transit Gateway (VPCs Only)";
 

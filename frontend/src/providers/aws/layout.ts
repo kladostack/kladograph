@@ -40,7 +40,8 @@ import {
 } from "./accountBoard";
 import { BoardScene, INGRESS_ROW_SEL } from "./boardScene";
 import { cardHeadRule } from "./cardRules";
-import { VPC_ONLY_TIER_TITLE } from "./litRules";
+import { SHARED_TIER_TITLE, VPC_ONLY_TIER_TITLE } from "./litRules";
+import { chooseFill, fillLines, heldLines, PACKAGE_TIERS } from "./packageFill";
 import { DX_LINK, DX_TABLE_LABELS, dxLinkKey, dxPublicKey, NETWORKS_ID, type DxNetwork } from "./directConnect";
 import {
   detailDxFrame,
@@ -119,6 +120,9 @@ export const VIA_D = 7; // via pad diameter where a band crosses the bus
 export const ROUTE_W = 8; // thickness of a lit route (every kind is the same weight)
 const BOARD_PAD = 40; // slack around the board before a chip focus is dropped
 export const FIT_PAD = 45; // viewport padding kept around the whole graph by fit()
+// With a card open the board may use this much of the bottom margin, so its top
+// can stay where the closed board has it.
+export const OPEN_FIT_SPARE = 24;
 // Overview spacing, in board units. One unit is the width of an account card
 // that holds one region with one object (`boardUnit`). The ingress table is
 // two units wide (two objects per row, see placeLoadBalancerTier) and keeps
@@ -290,16 +294,16 @@ interface Rail {
 // vertical, then the row line and the spine. Axis-aligned, so it cannot cut
 // across a card.
 function joinRows(
-  seg: (x1: number, y1: number, x2: number, y2: number) => void,
+  seg: (x1: number, y1: number, x2: number, y2: number, role: string) => void,
   a: Rail,
   b: Rail,
   spineX: number,
 ): void {
-  seg(a.borderX, a.midY, a.vx, a.midY);
-  seg(b.borderX, b.midY, b.vx, b.midY);
+  seg(a.borderX, a.midY, a.vx, a.midY, "a-lead");
+  seg(b.borderX, b.midY, b.vx, b.midY, "b-lead");
   const sameRow = Math.abs(a.lineY - b.lineY) < 1;
   if (sameRow && Math.abs(a.vx - b.vx) < 1) {
-    seg(a.vx, a.midY, a.vx, b.midY);
+    seg(a.vx, a.midY, a.vx, b.midY, "a-drop");
     return;
   }
   // An end whose lead meets the backbone itself joins it at its own height.
@@ -307,15 +311,15 @@ function joinRows(
   // object and that line.
   const aOnSpine = Math.abs(a.vx - spineX) < 1;
   const bOnSpine = Math.abs(b.vx - spineX) < 1;
-  if (!aOnSpine) seg(a.vx, a.midY, a.vx, a.lineY);
-  if (!bOnSpine) seg(b.vx, b.midY, b.vx, b.lineY);
+  if (!aOnSpine) seg(a.vx, a.midY, a.vx, a.lineY, "a-drop");
+  if (!bOnSpine) seg(b.vx, b.midY, b.vx, b.lineY, "b-drop");
   if (sameRow && !aOnSpine && !bOnSpine) {
-    seg(a.vx, a.lineY, b.vx, b.lineY);
+    seg(a.vx, a.lineY, b.vx, b.lineY, "a-row");
     return;
   }
-  if (!aOnSpine) seg(a.vx, a.lineY, spineX, a.lineY);
-  if (!bOnSpine) seg(b.vx, b.lineY, spineX, b.lineY);
-  seg(spineX, aOnSpine ? a.midY : a.lineY, spineX, bOnSpine ? b.midY : b.lineY);
+  if (!aOnSpine) seg(a.vx, a.lineY, spineX, a.lineY, "a-row");
+  if (!bOnSpine) seg(b.vx, b.lineY, spineX, b.lineY, "b-row");
+  seg(spineX, aOnSpine ? a.midY : a.lineY, spineX, bOnSpine ? b.midY : b.lineY, "spine");
 }
 
 // A relation route is lit from its own two ends, or while both are on the
@@ -502,6 +506,8 @@ interface CgwRackPlan {
   title: string;
   metrics: CgwMetrics;
   accounts: CgwAccountGroup[];
+  // The cards line by line, open ones in their slot.
+  rows: CgwAccountGroup[][];
   lines: CgwLine[];
   // Card row plus the side insets. The dark rule may be wider than this when
   // the wrap width is the thing that sets the tier.
@@ -731,7 +737,6 @@ function planCustomerGatewayRack(
   const inner = Math.max(boardW - 2 * metrics.insetX, metrics.boxW);
   const regionMaxW = Math.max(inner - 2 * metrics.insetX - launchSize(title, metrics).w, metrics.boxW);
   const accounts = cgwAccountGroups(nodes, metrics, regionMaxW, title, openCards);
-  const rackPadX = metrics.insetX;
   const unitW = oneObjectUnitWidth(metrics);
   const rows: CgwAccountGroup[][] = [];
   let row: CgwAccountGroup[] = [];
@@ -755,6 +760,16 @@ function planCustomerGatewayRack(
     }
   }
   if (row.length > 0) rows.push(row);
+  return rackOfRows(title, metrics, accounts, rows, boardW);
+}
+
+function rackOfRows(
+  title: string,
+  metrics: CgwMetrics,
+  accounts: CgwAccountGroup[],
+  rows: CgwAccountGroup[][],
+  boardW: number,
+): CgwRackPlan {
   // Slots never move. An open card starts at the tier's left edge, as if it
   // were the first card of its row.
   const lines: CgwLine[] = [];
@@ -791,11 +806,12 @@ function planCustomerGatewayRack(
   const contentW = Math.max(0, ...lines.map(lineRight));
   const cardsH =
     lines.reduce((sum, line) => sum + line.h, 0) + Math.max(0, lines.length - 1) * metrics.frameGap;
-  const span = contentW + 2 * rackPadX;
+  const span = contentW + 2 * metrics.insetX;
   return {
     title,
     metrics,
     accounts,
+    rows,
     lines,
     span,
     w: Math.max(boardW, span),
@@ -821,16 +837,30 @@ function lastLineOf(plan: CgwRackPlan): number {
 
 // The board's height: the core tiers, or the DX table where it reaches lower.
 function overviewHeight(plans: readonly CgwRackPlan[], bandGap: number, dxRows: readonly DxTableRow[]): number {
-  let h = 0;
+  const h = plans.reduce((sum, plan) => sum + plan.h, 0) + Math.max(0, plans.length - 1) * bandGap;
+  if (dxRows.length === 0 || plans.length === 0) return h;
+  return Math.max(h, dxReach(plans, bandGap, dxRows));
+}
+
+// The height the fit measures: down to the last row line, without the padding
+// under it that `overviewHeight` counts.
+function fittedHeight(plans: readonly CgwRackPlan[], bandGap: number, dxRows: readonly DxTableRow[]): number {
+  const last = plans[plans.length - 1];
+  const under = last.h - lastLineOf(last) - VIA_D / 2;
+  const core = overviewHeight(plans, bandGap, []) - under;
+  return dxRows.length === 0 ? core : Math.max(core, dxReach(plans, bandGap, dxRows));
+}
+
+// How far down the DX table reaches, from the top of the board.
+function dxReach(plans: readonly CgwRackPlan[], bandGap: number, dxRows: readonly DxTableRow[]): number {
+  let top = 0;
   let end = 0;
   plans.forEach((plan, i) => {
-    if (i > 0) h += bandGap;
-    if (i === 0 || plan.title !== VPC_ONLY_TIER_TITLE) end = h + lastLineOf(plan);
-    h += plan.h;
+    if (i === 0 || plan.title !== VPC_ONLY_TIER_TITLE) end = top + lastLineOf(plan);
+    top += plan.h + bandGap;
   });
-  if (dxRows.length === 0 || plans.length === 0) return h;
   const level = lastLineOf(plans[0]);
-  return Math.max(h, level + overviewDxHeight(dxRows, end - level));
+  return level + overviewDxHeight(dxRows, end - level);
 }
 
 // The DX table's objects among some nodes, and the links between shown ones.
@@ -866,6 +896,7 @@ function dxLinksOf(cy: Core, shown: (id: string) => boolean): (DxTableLink & { n
 // Puts a planned DX table on the board: objects, wiring, lit paths.
 function placeDxTable(cy: Core, scene: BoardScene, plan: DxPlan, links: readonly { source: string; target: string; networks: DxNetwork[] }[]): void {
   for (const it of plan.items) scene.add("board", it.x, it.y, it.w, it.h, `chip-deco ${it.cls}`, it.data);
+  for (const f of plan.folds) scene.fold(f.key, f.x, f.y, f.w, f.h);
   for (const [id, pos] of plan.positions) {
     const n = cy.getElementById(id);
     // A data write costs a style pass, so only a changed height is written.
@@ -1305,9 +1336,9 @@ function placeLoadBalancerTier(
     if (Math.abs(x2 - x1) < 1) return;
     addDeco((x1 + x2) / 2, y, Math.abs(x2 - x1), TRACE_W, "chip-trace cgw-wire");
   };
-  const vLine = (x: number, y1: number, y2: number) => {
+  const vLine = (x: number, y1: number, y2: number, wireKey?: string) => {
     if (Math.abs(y2 - y1) < 1) return;
-    addDeco(x, (y1 + y2) / 2, TRACE_W, Math.abs(y2 - y1), "chip-trace cgw-wire");
+    addDeco(x, (y1 + y2) / 2, TRACE_W, Math.abs(y2 - y1), "chip-trace cgw-wire", { wireKey });
   };
   const via = (x: number, y: number) => addDeco(x, y, VIA_D, VIA_D, "chip-via cgw-wire");
 
@@ -1394,7 +1425,10 @@ function placeLoadBalancerTier(
 
   const lineY = cardTop + cardH + Math.min(12, m.frameGap / 2);
   if (leads.length > 0) {
-    const minVx = wireIngressLeads(leads, frame, cardTop + cardH, lineY, hLine, vLine, via);
+    const minVx = wireIngressLeads(leads, frame, cardTop + cardH, lineY, hLine, vLine, via, {
+      key: `under|${tierName}`,
+      fold: (...at) => scene.fold(...at, "ingress"),
+    });
     hLine(minVx, frame.spineX, lineY);
     via(frame.spineX, lineY);
     if (shield) {
@@ -1436,8 +1470,10 @@ function wireIngressLeads(
   cardBottom: number,
   lineY: number,
   hLine: (x1: number, x2: number, y: number) => void,
-  vLine: (x: number, y1: number, y2: number) => void,
+  vLine: (x: number, y1: number, y2: number, wireKey?: string) => void,
   via: (x: number, y: number) => void,
+  // The backbone's stretch under the board, for this tier.
+  under: { key: string; fold: (key: string, x: number, y: number, w: number, h: number) => void },
 ): number {
   const spineX = frame.spineX;
   const byVx = new Map<number, IngressLead[]>();
@@ -1476,9 +1512,9 @@ function wireIngressLeads(
     // through a gutter would leave a gap above its line. The frame is one per
     // table pass, so the next card continues from here.
     if (lineY > y2 + 1) {
-      vLine(spineX, y2, lineY);
+      vLine(spineX, y2, lineY, under.key);
       frame.spineY2 = lineY;
-    }
+    } else under.fold(under.key, spineX, lineY, TRACE_W, 0);
   }
   return minVx;
 }
@@ -1509,7 +1545,7 @@ function addIngressRoutes(
   lineY: number,
   card: { key: string; bottom: number },
 ): void {
-  const overviewSeg = (x1: number, y1: number, x2: number, y2: number, a: string, b: string) => {
+  const overviewSeg = (x1: number, y1: number, x2: number, y2: number, a: string, b: string, role: string) => {
     const dx = Math.abs(x2 - x1);
     const dy = Math.abs(y2 - y1);
     if (dx < 1 && dy < 1) return;
@@ -1521,7 +1557,7 @@ function addIngressRoutes(
       dx >= 1 ? dx : ROUTE_W,
       dy >= 1 ? dy : ROUTE_W,
       "chip-deco chip-route chip-route-overview lb-card",
-      { a, b, kind: "overview" },
+      { a, b, kind: "overview", wireKey: `route|${a}|${b}|${role}` },
     );
   };
   const tgws = scene.graphRows(cy).backbones.filter((n) => {
@@ -1540,19 +1576,19 @@ function addIngressRoutes(
     // its row line, which would leave that stretch of backbone lit.
     const toAnchor = (fromY: number, a: string, b: string) => {
       if (Math.abs(anchor.vx - frame.spineX) < 1) {
-        overviewSeg(frame.spineX, fromY, frame.spineX, anchor.midY, a, b);
+        overviewSeg(frame.spineX, fromY, frame.spineX, anchor.midY, a, b, "spine");
       } else {
-        overviewSeg(frame.spineX, fromY, frame.spineX, anchor.lineY, a, b);
-        overviewSeg(frame.spineX, anchor.lineY, anchor.vx, anchor.lineY, a, b);
-        overviewSeg(anchor.vx, anchor.lineY, anchor.vx, anchor.midY, a, b);
+        overviewSeg(frame.spineX, fromY, frame.spineX, anchor.lineY, a, b, "spine");
+        overviewSeg(frame.spineX, anchor.lineY, anchor.vx, anchor.lineY, a, b, "b-row");
+        overviewSeg(anchor.vx, anchor.lineY, anchor.vx, anchor.midY, a, b, "b-drop");
       }
-      overviewSeg(anchor.vx, anchor.midY, anchor.borderX, anchor.midY, a, b);
+      overviewSeg(anchor.vx, anchor.midY, anchor.borderX, anchor.midY, a, b, "b-lead");
     };
     const reachesCard = leads.some((lead) => !lead.region || lead.region === tgwRegion);
     if (cardVx != null && reachesCard) {
       const b = tgw.id();
-      overviewSeg(cardVx, card.bottom, cardVx, lineY, cardId, b);
-      overviewSeg(cardVx, lineY, frame.spineX, lineY, cardId, b);
+      overviewSeg(cardVx, card.bottom, cardVx, lineY, cardId, b, "a-drop");
+      overviewSeg(cardVx, lineY, frame.spineX, lineY, cardId, b, "a-row");
       toAnchor(lineY, cardId, b);
     }
     // Each region card's own route: out of the card along its top-right
@@ -1564,11 +1600,11 @@ function addIngressRoutes(
       const a = ingressRegionRouteId(exit.key);
       const b = tgw.id();
       if (lead.vx === frame.spineX) {
-        overviewSeg(exit.rightX, lead.midY, frame.spineX, lead.midY, a, b);
+        overviewSeg(exit.rightX, lead.midY, frame.spineX, lead.midY, a, b, "a-lead");
         toAnchor(lead.midY, a, b);
       } else {
-        overviewSeg(lead.vx, exit.bottom, lead.vx, lineY, a, b);
-        overviewSeg(lead.vx, lineY, frame.spineX, lineY, a, b);
+        overviewSeg(lead.vx, exit.bottom, lead.vx, lineY, a, b, "a-drop");
+        overviewSeg(lead.vx, lineY, frame.spineX, lineY, a, b, "a-row");
         toAnchor(lineY, a, b);
       }
     }
@@ -1576,13 +1612,13 @@ function addIngressRoutes(
       if (lead.region && lead.region !== tgwRegion) continue;
       const a = lead.id;
       const b = tgw.id();
-      overviewSeg(lead.edgeX, lead.midY, lead.vx, lead.midY, a, b);
+      overviewSeg(lead.edgeX, lead.midY, lead.vx, lead.midY, a, b, "a-lead");
       if (lead.vx === frame.spineX) {
         // An edge object is already on the backbone.
         toAnchor(lead.midY, a, b);
       } else {
-        overviewSeg(lead.vx, lead.midY, lead.vx, lineY, a, b);
-        overviewSeg(lead.vx, lineY, frame.spineX, lineY, a, b);
+        overviewSeg(lead.vx, lead.midY, lead.vx, lineY, a, b, "a-drop");
+        overviewSeg(lead.vx, lineY, frame.spineX, lineY, a, b, "a-row");
         toAnchor(lineY, a, b);
       }
     }
@@ -1625,9 +1661,9 @@ function placeGlobalTier(
     if (Math.abs(x2 - x1) < 1) return;
     addDeco((x1 + x2) / 2, y, Math.abs(x2 - x1), TRACE_W, "chip-trace cgw-wire");
   };
-  const vLine = (x: number, y1: number, y2: number) => {
+  const vLine = (x: number, y1: number, y2: number, wireKey?: string) => {
     if (Math.abs(y2 - y1) < 1) return;
-    addDeco(x, (y1 + y2) / 2, TRACE_W, Math.abs(y2 - y1), "chip-trace cgw-wire");
+    addDeco(x, (y1 + y2) / 2, TRACE_W, Math.abs(y2 - y1), "chip-trace cgw-wire", { wireKey });
   };
   const via = (x: number, y: number) => addDeco(x, y, VIA_D, VIA_D, "chip-via cgw-wire");
 
@@ -1697,7 +1733,10 @@ function placeGlobalTier(
 
   const lineY = cardTop + cardH + Math.min(12, m.frameGap / 2);
   if (leads.length === 0) return cardTop + cardH;
-  const minVx = wireIngressLeads(leads, frame, cardTop + cardH, lineY, hLine, vLine, via);
+  const minVx = wireIngressLeads(leads, frame, cardTop + cardH, lineY, hLine, vLine, via, {
+      key: `under|${tierName}`,
+      fold: (...at) => scene.fold(...at, "ingress"),
+    });
   hLine(minVx, frame.spineX, lineY);
   via(frame.spineX, lineY);
   if (shield) {
@@ -1731,6 +1770,8 @@ export function arrangeAws(
   accountId: string | null = null,
   // Isolate: the wrap counts the open cards (overviewTierWidth).
   fitOpen = false,
+  // Fit to Screen with a card open: the package may be filled again.
+  fillPackage = false,
 ): void {
   if (!cy) return;
   // One scan of the whole graph per pass. Everything below filters this set,
@@ -1870,15 +1911,17 @@ export function arrangeAws(
   // and a via pad wherever two traces meet.
   const boardAdd = (x: number, y: number, w: number, h: number, cls: string, data: Record<string, unknown> = {}) =>
     scene.add("board", x, y, w, h, `chip-deco ${cls}`, data);
-  const hLine = (x1: number, x2: number, y: number) => {
+  // `wireKey` names a wire across two arrangements, so it can slide.
+  const hLine = (x1: number, x2: number, y: number, wireKey: string, wireCards?: string[]) => {
     if (Math.abs(x2 - x1) < 1) return;
-    boardAdd((x1 + x2) / 2, y, Math.abs(x2 - x1), TRACE_W, "chip-trace cgw-wire");
+    boardAdd((x1 + x2) / 2, y, Math.abs(x2 - x1), TRACE_W, "chip-trace cgw-wire", { wireKey, wireCards });
   };
-  const vLine = (x: number, y1: number, y2: number) => {
+  const vLine = (x: number, y1: number, y2: number, wireKey: string) => {
     if (Math.abs(y2 - y1) < 1) return;
-    boardAdd(x, (y1 + y2) / 2, TRACE_W, Math.abs(y2 - y1), "chip-trace cgw-wire");
+    boardAdd(x, (y1 + y2) / 2, TRACE_W, Math.abs(y2 - y1), "chip-trace cgw-wire", { wireKey });
   };
-  const via = (x: number, y: number) => boardAdd(x, y, VIA_D, VIA_D, "chip-via cgw-wire");
+  const via = (x: number, y: number, wireKey: string, wireCards?: string[]) =>
+    boardAdd(x, y, VIA_D, VIA_D, "chip-via cgw-wire", { wireKey, wireCards });
   // Chipset overview: tiers stacked on one column, with a bus in the gaps.
   // From the top: one tier per gateway type, then account-owned transit
   // gateways, then shared transit gateways. Wiring bands sit in the gaps.
@@ -1903,7 +1946,7 @@ export function arrangeAws(
     const trayItems = [
       ...traySpecs.map((spec) => ({ title: spec.title, items: inZone([spec.label]) })),
       { title: "Master Transit Gateways", items: standalone },
-      { title: "Shared Transit Gateways", items: shared },
+      { title: SHARED_TIER_TITLE, items: shared },
       { title: VPC_ONLY_TIER_TITLE, items: inZone(["VpcPort"]) },
     ];
 
@@ -1955,13 +1998,74 @@ export function arrangeAws(
       tray: CgwRackPlan;
     };
     const filledTrays = trayItems.filter((tray) => tray.items.length > 0);
-    const trayPlans = filledTrays.map((tray) =>
+    const closedWrap = filledTrays.map((tray) =>
       planCustomerGatewayRack(tray.items, totalW, tray.title, openCards),
     );
     // The frame comes from the all-collapsed board, so opening a card never
     // moves the tiers sideways. An open card wider than that may overhang.
     const shutPlans = filledTrays.map((tray) => planCustomerGatewayRack(tray.items, totalW, tray.title));
     const frameW = Math.max(totalW, ...shutPlans.map((plan) => plan.w));
+    const spineX = cx - frameW / 2 - BOARD_SPINE;
+    const reserved = leftReserveWidth() + rightMarginWidth();
+    const fitH = Math.max(1, canvasH - 2 * FIT_PAD);
+    // The package as it stands: its lines, how wide the board gets with them,
+    // and the zoom a fit gives.
+    const standing = (plans: CgwRackPlan[]) => {
+      const w = Math.max(frameW, ...plans.map((plan) => plan.span));
+      const zoom = Math.min(
+        canvasW / (BOARD_SPINE + w + overviewDxWidth(dxRows) + reserved),
+        fitH / fittedHeight(plans, bandGap, dxRows),
+      );
+      return { plans, w, zoom };
+    };
+    const withRows = (rowsOf: (plan: CgwRackPlan) => CgwAccountGroup[][] | null) =>
+      closedWrap.map((plan) => {
+        const rows = PACKAGE_TIERS.includes(plan.title) ? rowsOf(plan) : null;
+        return rows ? rackOfRows(plan.title, plan.metrics, plan.accounts, rows, totalW) : plan;
+      });
+    scene.closedTop = Math.max(0, (fitH - fittedHeight(shutPlans, bandGap, dxRows) * standing(shutPlans).zoom) / 2);
+    const packageOf = (plans: CgwRackPlan[]) => plans.filter((plan) => PACKAGE_TIERS.includes(plan.title));
+    const closedLines = { plans: closedWrap, w: frameW, zoom: standing(closedWrap).zoom };
+    let shown = closedLines;
+    if (openCards.size === 0) scene.packageFill = null;
+    else if (!fitOpen) {
+      let was = scene.packageFill;
+      if (was && packageOf(closedWrap).some((plan) => !heldLines(plan.accounts, was!.lines.get(plan.title)))) was = null;
+      // On another canvas the lines are chosen again.
+      const stale = was !== null && (was.canvasW !== canvasW || was.canvasH !== canvasH);
+      if (was && !stale) shown = standing(withRows((plan) => heldLines(plan.accounts, was!.lines.get(plan.title))));
+      let dxRight = was?.dxRight ?? null;
+      let fixed = was?.fixed ?? null;
+      if (fillPackage || stale) {
+        const isOpen = (account: CgwAccountGroup) => account.open;
+        const now = packageOf(shown.plans);
+        const line = now.flatMap((plan) => plan.rows).find((row) => row.some(isOpen));
+        const before = new Map(now.map((plan) => [plan.title, plan.rows]));
+        const longest = Math.max(0, ...now.map((plan) => plan.accounts.length));
+        const filled = Array.from({ length: longest }, (_, i) =>
+          standing(withRows((plan) => fillLines(before.get(plan.title)!, isOpen, i + 1))),
+        );
+        const lineKey = line ? line.map((account) => account.key).join() : null;
+        const keep = shown !== closedLines && lineKey !== null && lineKey === fixed;
+        shown = filled.length > 0 ? chooseFill(closedLines, shown, filled, keep) : closedLines;
+        fixed = lineKey;
+        // The DX table goes to the canvas's right edge at the new zoom.
+        dxRight = dxRows.length > 0 ? spineX - leftReserveWidth() + canvasW / shown.zoom - rightMarginWidth() : null;
+      }
+      scene.packageFill =
+        shown === closedLines
+          ? null
+          : {
+              lines: new Map(packageOf(shown.plans).map((plan) => [plan.title, plan.rows.map((row) => row.map((a) => a.key))])),
+              fixed,
+              canvasW,
+              canvasH,
+              dxRight,
+            };
+    }
+    const trayPlans = shown.plans;
+    // The tiers keep their left edge. A filled package only grows to the right.
+    const boardW = shown.w;
     const shelves: Shelf[] = [];
     for (const plan of trayPlans) {
       shelves.push({
@@ -1983,22 +2087,21 @@ export function arrangeAws(
       s.top = y;
       y = s.top + s.h + bandGap;
     }
-    const spineX = cx - frameW / 2 - BOARD_SPINE;
     // The DX table's right edge is the canvas's, at the zoom the fit will
     // take: spare room falls between the two tables. An open card keeps it.
     let dxRight = held != null ? heldOverviewWrap?.dxRight ?? null : null;
     if (dxRows.length > 0 && dxRight === null) {
-      const margins = leftReserveWidth() + rightMarginWidth();
-      const need = BOARD_SPINE + frameW + overviewDxWidth(dxRows) + margins;
+      const need = BOARD_SPINE + frameW + overviewDxWidth(dxRows) + reserved;
       const measured = fitOpen ? trayPlans : shutPlans;
-      const spanned = (canvasW * overviewHeight(measured, bandGap, dxRows)) / Math.max(1, canvasH - 2 * FIT_PAD);
+      const spanned = (canvasW * overviewHeight(measured, bandGap, dxRows)) / fitH;
       dxRight = spineX - leftReserveWidth() + Math.max(need, spanned) - rightMarginWidth();
     }
     heldOverviewWrap = { w: totalW, canvasW, canvasH, dxRight };
+    if (shown !== closedLines) dxRight = scene.packageFill?.dxRight ?? dxRight;
     chipBoxRef.current = {
       x1: cx - frameW / 2 - BOARD_PAD,
       y1: shelves[0].top - BOARD_PAD,
-      x2: cx + frameW / 2 + BOARD_PAD,
+      x2: cx - frameW / 2 + boardW + BOARD_PAD,
       y2: shelves[shelves.length - 1].top + shelves[shelves.length - 1].h + BOARD_PAD,
       spineX,
       boardTop: shelves[0].top,
@@ -2013,7 +2116,7 @@ export function arrangeAws(
     // One vertical on the left of the board, and one horizontal under each
     // row of account cards. Between tiers that horizontal stays above the
     // dark split line of the upper tier.
-    const rowWires: { y: number; x2: number }[] = [];
+    const rowWires: { y: number; x2: number; key: string; cards: string[] }[] = [];
     // A vertical in each gap between sibling account cards. A middle row
     // meets the horizontal above it and the one under it. The top row of a
     // tier meets only the line under it, and the bottom row only the line
@@ -2021,6 +2124,7 @@ export function arrangeAws(
     // `top`/`bottom` are the row's own span: only leads inside it extend the
     // vertical, so a gap never runs through another row or an open card's line.
     const siblingGaps: {
+      key: string;
       x: number;
       y1: number;
       y2: number;
@@ -2032,8 +2136,8 @@ export function arrangeAws(
     // A stub from a vertical to an object, ending at the middle of its left edge.
     // `baseY` is set when the vertical has to be grown up from the horizontal
     // under the row, because no vertical already stands on that object's left.
-    const objectLeads: { vx: number; y: number; x2: number }[] = [];
-    const raisedLeads: { vx: number; y: number; x2: number; baseY: number }[] = [];
+    const objectLeads: { key: string; vx: number; y: number; x2: number }[] = [];
+    const raisedLeads: { key: string; vx: number; y: number; x2: number; baseY: number }[] = [];
     // Objects in a collapsed card, waiting for the row line under their line.
     const tuckedPorts: { id: string; borderX: number; midY: number; vx: number }[] = [];
     const placeCustomerGateways = (top: number, cgwPlan: CgwRackPlan, drawRule: boolean): { y: number; x2: number } => {
@@ -2043,7 +2147,7 @@ export function arrangeAws(
       // The VPCs-only tier has the shared tier's cards, colours and reveal.
       const tgwTier =
         cgwPlan.title === "Master Transit Gateways" ||
-        cgwPlan.title === "Shared Transit Gateways" ||
+        cgwPlan.title === SHARED_TIER_TITLE ||
         cgwPlan.title === VPC_ONLY_TIER_TITLE;
       const tgwTierKind = cgwPlan.title === "Master Transit Gateways" ? "master" : "shared";
       boardAdd(tierLeft + cgwPlan.w / 2, top + CGW_TIER_TITLE / 2, cgwPlan.w, CGW_TIER_TITLE, "cgw-title", {
@@ -2053,13 +2157,15 @@ export function arrangeAws(
       // The dark rule separates this tier from the one below it. The bottom
       // tier, and a board with only one tier, have nothing under them.
       if (drawRule) {
-        boardAdd(cx, top + cgwPlan.h - 16 - CGW_RULE / 2, frameW, CGW_RULE, "cgw-rule", {
+        boardAdd(tierLeft + boardW / 2, top + cgwPlan.h - 16 - CGW_RULE / 2, boardW, CGW_RULE, "cgw-rule", {
           animKey: `rule|${cgwPlan.title}`,
         });
       }
       let rowTop = top + CGW_RACK_HEAD;
       const ruleY = top + cgwPlan.h - 16 - CGW_RULE / 2;
-      const tierRows: { y: number; gaps: number[]; top: number; bottom: number }[] = [];
+      const tierRows: { y: number; gaps: CardGap[]; top: number; bottom: number }[] = [];
+      // The vertical on a card's left. The first card of a row has the backbone.
+      type CardGap = { key: string; x: number };
       type WireObj = {
         id: string;
         borderX: number;
@@ -2075,7 +2181,7 @@ export function arrangeAws(
       const slotMarks = new Map<string, { x: number; y: number }>();
       cgwPlan.lines.forEach((cardLine, ri) => {
         let rowRight = tierLeft;
-        const gaps: number[] = [];
+        const gaps: CardGap[] = [];
         const bundles: {
           leadX: number;
           objects: WireObj[];
@@ -2093,7 +2199,7 @@ export function arrangeAws(
           const cardLeft = tierLeft + x;
           const atEdge = x < 0.5;
           const leadX = atEdge ? spineX : cardLeft - m.frameGap / 2;
-          if (!atEdge) gaps.push(leadX);
+          gaps.push({ key: account.key, x: leadX });
           const cardTop = rowTop;
           const cardW = account.open ? account.w : account.cw;
           const cardH = account.open ? account.h : account.ch;
@@ -2190,7 +2296,7 @@ export function arrangeAws(
             // vertical (or the backbone). Every board link of an object in
             // the card ends there.
             const midY = cardTop + cardH / 2;
-            objectLeads.push({ vx: leadX, y: midY, x2: cardLeft });
+            objectLeads.push({ key: account.key, vx: leadX, y: midY, x2: cardLeft });
             for (const n of members) {
               tuck.add(n.id());
               n.position(PARKED);
@@ -2279,7 +2385,14 @@ export function arrangeAws(
         const isLast = ri === cgwPlan.lines.length - 1;
         let lineY = rowBottom + Math.min(12, m.frameGap / 2);
         if (isLast) lineY = Math.min(lineY, ruleY - CGW_RULE / 2 - 8);
-        rowWires.push({ y: lineY, x2: rowRight });
+        // A row line goes by its first card, open or not.
+        const firstSlot = cardLine.slots.find((slot) => slot.x < 0.5);
+        const firstCard = cardLine.cards[0].account;
+        const rowKey = firstSlot?.key ?? (firstCard.open ? `open|${firstCard.key}` : firstCard.key);
+        const rowCards = [...cardLine.slots, ...cardLine.cards.map((c) => ({ key: c.account.key, x: c.x }))]
+          .sort((a, b) => a.x - b.x)
+          .map((c) => c.key);
+        rowWires.push({ y: lineY, x2: rowRight, key: rowKey, cards: rowCards });
         last = { y: lineY, x2: rowRight };
         for (const bundle of bundles) {
           // The line between two regions is already there. An object uses it
@@ -2305,8 +2418,8 @@ export function arrangeAws(
               vx = obj.boxLeft - CGW_COL_GAP / 2;
               if (!lines.some((x) => Math.abs(x - vx!) < 1)) lines.push(vx);
             }
-            if (Math.abs(vx - bundle.leadX) < 0.5) objectLeads.push({ vx, y: obj.mid, x2: obj.borderX });
-            else raisedLeads.push({ vx, y: obj.mid, x2: obj.borderX, baseY: lineY });
+            if (Math.abs(vx - bundle.leadX) < 0.5) objectLeads.push({ key: obj.id, vx, y: obj.mid, x2: obj.borderX });
+            else raisedLeads.push({ key: obj.id, vx, y: obj.mid, x2: obj.borderX, baseY: lineY });
             const wireAnchor = { borderX: obj.borderX, midY: obj.mid, vx, lineY };
             anchors.set(obj.id, wireAnchor);
             scene.anchors.set(obj.id, wireAnchor);
@@ -2326,8 +2439,15 @@ export function arrangeAws(
         const meetsLower = only || i < tierRows.length - 1;
         const y1 = meetsUpper ? tierRows[i - 1].y : r.top;
         const y2 = meetsLower ? r.y : r.bottom;
-        for (const x of r.gaps) {
-          siblingGaps.push({ x, y1, y2, upper: meetsUpper, lower: meetsLower, top: r.top, bottom: r.bottom });
+        for (const { key, x } of r.gaps) {
+          if (x === spineX) {
+            // Drawn as part of the backbone. A slide starts or ends there.
+            scene.fold(`gap|${key}`, x, (y1 + y2) / 2, TRACE_W, y2 - y1);
+            scene.fold(`gap-up|${key}`, x, y1, VIA_D, VIA_D);
+            scene.fold(`gap-down|${key}`, x, y2, VIA_D, VIA_D);
+            continue;
+          }
+          siblingGaps.push({ key, x, y1, y2, upper: meetsUpper, lower: meetsLower, top: r.top, bottom: r.bottom });
         }
       });
       return last;
@@ -2347,35 +2467,37 @@ export function arrangeAws(
         chipBoxRef.current.spineY1 = y1;
         chipBoxRef.current.spineY2 = y2;
       }
-      vLine(spineX, y1, y2);
+      vLine(spineX, y1, y2, "spine");
       for (const w of rowWires) {
-        hLine(spineX, w.x2, w.y);
-        via(spineX, w.y);
+        hLine(spineX, w.x2, w.y, `row|${w.key}`, w.cards);
+        via(spineX, w.y, `row-via|${w.key}`, w.cards);
       }
       for (const g of siblingGaps) {
         const ys = leadsAt(g.x).filter((y) => y >= g.top - 1 && y <= g.bottom + 1);
-        vLine(g.x, Math.min(g.y1, ...ys), Math.max(g.y2, ...ys));
-        if (g.upper) via(g.x, g.y1);
-        if (g.lower) via(g.x, g.y2);
+        vLine(g.x, Math.min(g.y1, ...ys), Math.max(g.y2, ...ys), `gap|${g.key}`);
+        if (g.upper) via(g.x, g.y1, `gap-up|${g.key}`);
+        else scene.fold(`gap-up|${g.key}`, g.x, g.y1, VIA_D, VIA_D);
+        if (g.lower) via(g.x, g.y2, `gap-down|${g.key}`);
+        else scene.fold(`gap-down|${g.key}`, g.x, g.y2, VIA_D, VIA_D);
       }
       for (const lead of objectLeads) {
-        hLine(lead.vx, lead.x2, lead.y);
-        via(lead.vx, lead.y);
+        hLine(lead.vx, lead.x2, lead.y, `lead|${lead.key}`);
+        via(lead.vx, lead.y, `lead-via|${lead.key}`);
       }
-      const raised = new Map<string, { vx: number; baseY: number; leads: { y: number; x2: number }[] }>();
+      const raised = new Map<string, { vx: number; baseY: number; leads: { key: string; y: number; x2: number }[] }>();
       for (const lead of raisedLeads) {
         const key = `${lead.vx}:${lead.baseY}`;
         const group = raised.get(key) ?? { vx: lead.vx, baseY: lead.baseY, leads: [] };
-        group.leads.push({ y: lead.y, x2: lead.x2 });
+        group.leads.push({ key: lead.key, y: lead.y, x2: lead.x2 });
         raised.set(key, group);
       }
       for (const group of raised.values()) {
         const top = Math.min(...group.leads.map((lead) => lead.y));
-        vLine(group.vx, group.baseY, top);
-        via(group.vx, group.baseY);
+        vLine(group.vx, group.baseY, top, `raised|${group.leads[0].key}`);
+        via(group.vx, group.baseY, `raised-via|${group.leads[0].key}`);
         for (const lead of group.leads) {
-          hLine(group.vx, lead.x2, lead.y);
-          via(group.vx, lead.y);
+          hLine(group.vx, lead.x2, lead.y, `lead|${lead.key}`);
+          via(group.vx, lead.y, `lead-via|${lead.key}`);
         }
       }
     }
@@ -2391,6 +2513,7 @@ export function arrangeAws(
       y2: number,
       a: string,
       b: string,
+      role: string,
       cls = "chip-route chip-route-overview",
     ) => {
       const dx = Math.abs(x2 - x1);
@@ -2401,10 +2524,11 @@ export function arrangeAws(
         a,
         b,
         kind: "overview",
+        wireKey: `route|${a}|${b}|${role}`,
       });
     };
     const joinTray = (a: Rail, b: Rail, aId: string, bId: string) => {
-      joinRows((x1, y1, x2, y2) => overviewSeg(x1, y1, x2, y2, aId, bId), a, b, spineX);
+      joinRows((x1, y1, x2, y2, role) => overviewSeg(x1, y1, x2, y2, aId, bId, role), a, b, spineX);
     };
     // A peering of two account-owned gateways. A tucked gateway's anchor is its
     // card's port, the same place its other links end.
@@ -2417,7 +2541,7 @@ export function arrangeAws(
       const b = anchors.get(target.id());
       if (!a || !b) return;
       joinRows(
-        (x1, y1, x2, y2) => overviewSeg(x1, y1, x2, y2, source.id(), target.id(), RELATION_CLASS),
+        (x1, y1, x2, y2, role) => overviewSeg(x1, y1, x2, y2, source.id(), target.id(), role, RELATION_CLASS),
         a,
         b,
         spineX,

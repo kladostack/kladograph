@@ -27,6 +27,7 @@ import { cgwBoxHeight, cgwBoxWidth, getStylesheet, PROTECT_CLASS } from "../styl
 import BoardSkeleton from "./BoardSkeleton";
 import {
   FIT_PAD,
+  OPEN_FIT_SPARE,
   LAYOUT_ANIM_MS,
   INGRESS_OFF_CLASS,
   INGRESS_RESERVE,
@@ -73,6 +74,7 @@ import {
   GlobalViewRelationRule,
   INGRESS_TIERS,
   TIER_BY_TITLE,
+  SHARED_TIER_TITLE,
   VPC_ONLY_TIER_TITLE,
   cardSwitch,
   colorSwitch,
@@ -86,7 +88,7 @@ import {
   type LitLevel,
   type TierId,
 } from "../providers/aws/litRules";
-import { BoardLayer, CARD_TWEEN_MS, TWEEN_MS, type FocusBox, type Ghost, type NodeLook, type RowLook } from "../providers/aws/boardLayer";
+import { BoardLayer, CARD_TWEEN_MS, SLIDE_MS, TWEEN_MS, type FocusBox, type Ghost, type NodeLook, type RowLook } from "../providers/aws/boardLayer";
 import { nodeLook } from "../providers/aws/nodeLook";
 import { boardPalette, type BoardPalette, type RouteColors } from "../providers/aws/boardPalette";
 import type { Theme } from "../theme";
@@ -273,8 +275,6 @@ const isBoard = (n: NodeSingular) => n.hasClass("tray-card") || n.hasClass("acct
 const ACCT_LEAF_CLASS = "acct-leaf";
 const detailColoured = (n: NodeSingular) => n.hasClass("acct-obj") || n.hasClass(ACCT_LEAF_CLASS);
 const CLICK_MS = 220;
-// Second field of a shared-tier card key (overviewCardKey in layout.ts).
-const SHARED_TIER_TITLE = "Shared Transit Gateways";
 
 // HOVER NEVER CHANGES GEOMETRY. No object grows, shrinks or moves under the
 // pointer in either view: the feedback is colour only -- the core-table orange on
@@ -1149,10 +1149,11 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
     const usableH = Math.max(1, cy.height() - 2 * FIT_PAD);
     const h = box.y2 - box.y1;
     const zoom = Math.min(cy.width() / Math.max(box.x2 - box.x1, 1), usableH / Math.max(h, 1));
-    return {
-      zoom,
-      pan: { x: -box.x1 * zoom, y: FIT_PAD + (usableH - h * zoom) / 2 - box.y1 * zoom },
-    };
+    const spare = usableH - h * zoom;
+    // With a card open the top stays where the closed board has it.
+    const pinned = coreRef.current.primary !== null && !isolateRef.current;
+    const above = pinned ? Math.min(spare + OPEN_FIT_SPARE, sceneRef.current.closedTop) : spare / 2;
+    return { zoom, pan: { x: -box.x1 * zoom, y: FIT_PAD + above - box.y1 * zoom } };
   }, [overviewBox]);
 
   // True when the fit box, drawn at this viewport, passes the canvas.
@@ -1161,11 +1162,12 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
       const cy = cyRef.current;
       const box = overviewBox();
       if (!cy || !box) return false;
+      const bottom = FIT_PAD - (coreRef.current.primary !== null && !isolateRef.current ? OPEN_FIT_SPARE : 0);
       return (
         box.x1 * zoom + pan.x < -1 ||
         box.x2 * zoom + pan.x > cy.width() + 1 ||
         box.y1 * zoom + pan.y < FIT_PAD - 1 ||
-        box.y2 * zoom + pan.y > cy.height() - FIT_PAD + 1
+        box.y2 * zoom + pan.y > cy.height() - bottom + 1
       );
     },
     [overviewBox],
@@ -1464,7 +1466,7 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
     coreRef.current = { primary: { ...primary, ids: coreCardWalk(primary.root, snap.nodes, snap.links).ids } };
   }, [getSnapshot]);
 
-  const arrange = useCallback((holdWrap = false) => {
+  const arrange = useCallback((holdWrap = false, fillPackage = false) => {
     const cy = cyRef.current;
     if (!cy) return;
     // The account view's walk reads the route lits this pass rebuilds.
@@ -1487,6 +1489,7 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
       sceneRef.current,
       focusAccountRef.current,
       isolateRef.current !== null,
+      fillPackage,
     );
     setCardOpen(boardModeRef.current && coreRef.current.primary !== null);
     restoreCardPin();
@@ -1687,16 +1690,24 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
 
   // A core card opened or closed. One tween: cards and regions on the board
   // layer grow and slide, rows only change position, what is new fades in at
-  // the end. No fit on open: the view pans only to hold the clicked card's
-  // line where it was on screen.
+  // the end. No fit when the first card opens: the view pans only to hold the
+  // clicked card's line where it was on screen.
+  // `fill` is Fit to Screen with a card open, or opening another card in its
+  // place: the package's lines may be filled again. Cards that change line then
+  // slide there with the zoom in one motion, and so does the way back when the
+  // card closes.
   const placeCoreAnimated = useCallback(
-    (focusKey: string | null) => {
+    (focusKey: string | null, fill = false) => {
       const cy = cyRef.current;
       const layer = layerRef.current;
       const scene = sceneRef.current;
       if (!cy) return;
+      if (fill) setFitPrompt(false);
       layer?.finish();
       const before = layer?.snapshot();
+      const slide = fill || (scene.packageFill !== null && coreRef.current.primary === null);
+      const placesOf = () => scene.nodes(".core-card, .dx-card").map((n) => `${Math.round(n.x)},${Math.round(n.y)}`).join();
+      const placesBefore = fill ? placesOf() : "";
       // Cards open before this change; with the cards open after it, these
       // are the ones that move. Every other card dips while they do.
       const movingCards = new Set<string>(
@@ -1722,13 +1733,14 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
       // of the board, and the fit would shrink it to nothing.
       const park: (() => void)[] = [];
       cy.batch(() => {
-        arrange(true);
+        arrange(true, fill);
         syncLoadBalancers();
         relightTraySelection();
         if (!animate) return;
         sceneRef.current.graphRows(cy).all.filter(".tray-card").forEach((n) => {
           const from = rowsBefore.get(n.id());
-          if (!from) return;
+          // A region port is never seen, and a Shield is not drawn as a row.
+          if (!from || (slide && n.is(".VpcPort, .ShieldTier"))) return;
           const tucked = n.hasClass("card-tucked");
           const to = { ...n.position() };
           const size = { w: cgwBoxWidth(n), h: cgwBoxHeight(n) };
@@ -1736,25 +1748,33 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
             ghosts.push({ kind: "in", from: to, to, ...size, look: rowLook(n, paletteRef.current) });
             restore.push({ n, to, untuck: true });
             park.push(() => n.addClass("card-tucked").position(PARKED));
-          } else if (!from.tucked && tucked) {
+          } else if (!from.tucked && (tucked || (slide && n.hasClass(INGRESS_OFF_CLASS) && from.x > PARKED.x / 2))) {
             ghosts.push({ kind: "out", from, to: from, ...size, look: from.look });
           } else if (!tucked && (Math.abs(from.x - to.x) > 0.5 || Math.abs(from.y - to.y) > 0.5)) {
-            ghosts.push({ kind: "move", from, to, ...size, look: rowLook(n, paletteRef.current) });
+            const look = rowLook(n, paletteRef.current);
+            ghosts.push({ kind: "move", from, to, ...size, ...(slide ? { look: { ...look, label: "" }, textOf: n.id() } : { look }) });
             restore.push({ n, to, untuck: false });
             park.push(() => n.position(PARKED));
           }
         });
       });
 
+      // Nothing changed place: only the zoom, at once.
+      if (fill && !focusKey && placesOf() === placesBefore) {
+        fitVisible();
+        return;
+      }
+
       // Where the view ends up. With every card closed it is the plain fit.
       // Opening a card keeps the zoom and holds the clicked card's line at its
       // place on screen: lines above and below move, and whatever passes the
       // canvas is left to the fit prompt.
       const zoomFrom = cy.zoom();
-      const panFrom = cy.pan();
+      // A copy: Cytoscape writes a new pan into the object it hands out.
+      const panFrom = { ...cy.pan() };
       let zoomTo = zoomFrom;
       let panTo = { ...panFrom };
-      if (!coreRef.current.primary) {
+      if (fill || !coreRef.current.primary) {
         const view = overviewViewport();
         if (view) {
           zoomTo = view.zoom;
@@ -1776,7 +1796,11 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
         return;
       }
 
-      cy.batch(() => park.forEach((go) => go()));
+      cy.batch(() => {
+        park.forEach((go) => go());
+        // One render, at the end view: the layer moves the picture there.
+        if (slide) cy.viewport({ zoom: zoomTo, pan: panTo });
+      });
       for (const key of openCards(coreRef.current)) movingCards.add(key);
       if (focusKey) movingCards.add(focusKey);
       relayoutingRef.current = true;
@@ -1784,10 +1808,10 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
       layer.play(
         before,
         ghosts,
-        moves,
+        moves && !slide,
         movingCards,
         (eased) => {
-          if (!moves) return;
+          if (!moves || slide) return;
           cy.viewport({
             zoom: lerp(zoomFrom, zoomTo, eased),
             pan: { x: lerp(panFrom.x, panTo.x, eased), y: lerp(panFrom.y, panTo.y, eased) },
@@ -1805,13 +1829,23 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
           rehoverRef.current();
         },
         [],
-        CARD_TWEEN_MS,
+        slide ? SLIDE_MS : CARD_TWEEN_MS,
         // No blur: blurring the board and snapping it sharp read as a refresh.
         false,
+        slide ? { from: { zoom: zoomFrom, pan: panFrom }, to: { zoom: zoomTo, pan: panTo } } : null,
       );
     },
-    [arrange, syncLoadBalancers, relightTraySelection, overviewViewport, overviewOverflows, hideHoverCard],
+    [arrange, fitVisible, syncLoadBalancers, relightTraySelection, overviewViewport, overviewOverflows, hideHoverCard],
   );
+
+  // Fit to Screen. With a card open on the overview the package may be filled
+  // again first. Anywhere else, and isolated, it only moves the view.
+  const fitToScreen = useCallback(() => {
+    layerRef.current?.finish();
+    if (boardModeRef.current && coreRef.current.primary && !isolateRef.current) {
+      placeCoreAnimated(null, true);
+    } else fitVisible();
+  }, [fitVisible, placeCoreAnimated]);
 
   // Adds the opened transit gateway's VPCs, subnets and route tables, and
   // removes them again when no transit gateway is open. Only one is ever open.
@@ -3111,7 +3145,8 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
         if (coreRef.current.primary?.root !== before.primary?.root) setPrimaryIngress();
         heldRowId = null;
         clearSelection();
-        placeCoreAnimated(opening ? key : null);
+        // Going from one open card to another is a new Fit to Screen.
+        placeCoreAnimated(opening ? key : null, opening && before.primary !== null);
       };
 
       cy.on("tap", (evt) => {
@@ -4160,7 +4195,7 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
 
   useImperativeHandle(ref, () => ({
     collapseAll: () => setAllCollapsed(true),
-    fit: fitVisible,
+    fit: fitToScreen,
     focusAccount,
     showAllTgws,
   }));
@@ -4233,7 +4268,7 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
             </button>
           )}
           {fitPrompt && (
-            <button type="button" className="fit-prompt" aria-label="Fit to Screen" title="Fit to Screen" onClick={fitVisible}>
+            <button type="button" className="fit-prompt" aria-label="Fit to Screen" title="Fit to Screen" onClick={fitToScreen}>
               <span className="fit-prompt-icon">
                 <FitGlyph />
               </span>

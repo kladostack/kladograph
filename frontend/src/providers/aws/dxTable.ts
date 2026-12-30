@@ -41,6 +41,8 @@ export interface DxPlan {
   positions: Map<string, { x: number; y: number }>;
   networksH: number;
   items: PlannedItem[];
+  // Wires that share another one's place, so they are not drawn.
+  folds: { key: string; x: number; y: number; w: number; h: number }[];
   lits: DxLit[];
   rowGroup: Map<string, string>;
   x2: number;
@@ -63,27 +65,33 @@ interface Ends {
 
 class Wires {
   readonly items: PlannedItem[] = [];
+  readonly folds: DxPlan["folds"] = [];
   private readonly seen = new Set<string>();
   add(x: number, y: number, w: number, h: number, cls: string, data: Record<string, unknown> = {}) {
     this.items.push({ x, y, w, h, cls, data });
   }
-  // Paths share wire: each stretch and each via is drawn once.
-  line(points: readonly Pt[]) {
+  // Paths share wire: each stretch and each via is drawn once. `wireKey` names
+  // a wire across two plans.
+  line(points: readonly Pt[], wireKey?: string) {
     for (let i = 1; i < points.length; i++) {
       const [x1, y1] = points[i - 1];
       const [x2, y2] = points[i];
-      if (Math.abs(x1 - x2) + Math.abs(y1 - y2) < 1) continue;
-      const key = [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)].map(Math.round).join();
-      if (this.seen.has(key)) continue;
-      this.seen.add(key);
-      this.add((x1 + x2) / 2, (y1 + y2) / 2, Math.abs(x2 - x1) || TRACE, Math.abs(y2 - y1) || TRACE, "chip-trace cgw-wire");
+      const box = [(x1 + x2) / 2, (y1 + y2) / 2, Math.abs(x2 - x1) || TRACE, Math.abs(y2 - y1) || TRACE] as const;
+      const short = Math.abs(x1 - x2) + Math.abs(y1 - y2) < 1;
+      const at = [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)].map(Math.round).join();
+      this.once(short ? null : at, box, "chip-trace cgw-wire", wireKey && `${wireKey}|${i}`);
     }
   }
-  via(x: number, y: number) {
-    const key = `${Math.round(x)}|${Math.round(y)}`;
-    if (this.seen.has(key)) return;
-    this.seen.add(key);
-    this.add(x, y, VIA, VIA, "chip-via cgw-wire");
+  via(x: number, y: number, wireKey?: string) {
+    this.once(`${Math.round(x)}|${Math.round(y)}`, [x, y, VIA, VIA], "chip-via cgw-wire", wireKey && `${wireKey}|via`);
+  }
+  private once(at: string | null, [x, y, w, h]: readonly [number, number, number, number], cls: string, wireKey?: string) {
+    if (at === null || this.seen.has(at)) {
+      if (wireKey) this.folds.push({ key: wireKey, x, y, w, h });
+      return;
+    }
+    this.seen.add(at);
+    this.add(x, y, w, h, cls, wireKey ? { wireKey } : {});
   }
 }
 
@@ -177,7 +185,7 @@ export function planOverviewDx(input: {
   end: number;
   right: number;
   spineX: number;
-  tierLines: readonly { x2: number; y: number }[];
+  tierLines: readonly { title: string; x2: number; y: number }[];
   rails: ReadonlyMap<string, CoreRail>;
 }): DxPlan {
   const { rows, links, level, spineX } = input;
@@ -236,10 +244,10 @@ export function planOverviewDx(input: {
 
   // One vertical left of each column, all the same length.
   const verticals = [...new Set([g0, ...(dxs.length > 0 ? [g1, g2] : [])])];
-  for (const v of verticals) w.line([[v, level], [v, bottom]]);
+  verticals.forEach((v, i) => w.line([[v, level], [v, bottom]], `dx-column|${i}`));
   for (const t of input.tierLines) {
-    w.line([[t.x2, t.y], [g0, t.y]]);
-    w.via(g0, t.y);
+    w.line([[t.x2, t.y], [g0, t.y]], `dx-tier|${t.title}`);
+    w.via(g0, t.y, `dx-tier|${t.title}`);
   }
   const head = (id: string): Pt[] | null => {
     const a = input.rails.get(id);
@@ -261,10 +269,12 @@ export function planOverviewDx(input: {
   // Idle: the part of each path that is the table's own.
   for (const l of lits) {
     const pts = l.stage === 0 ? l.points.slice(l.joint + 1) : l.points;
-    w.line(pts);
-    for (const [px, py] of pts) if (verticals.some((v) => Math.abs(v - px) < 0.5)) w.via(px, py);
+    w.line(pts, `dx-path|${l.key}`);
+    pts.forEach(([px, py], i) => {
+      if (verticals.some((v) => Math.abs(v - px) < 0.5)) w.via(px, py, `dx-path|${l.key}|${i}`);
+    });
   }
-  return { positions, networksH: NETWORKS_H, items: w.items, lits, rowGroup: new Map(), x2: input.right, y2: bottom };
+  return { positions, networksH: NETWORKS_H, items: w.items, folds: w.folds, lits, rowGroup: new Map(), x2: input.right, y2: bottom };
 }
 
 // --- the detailed view ---
@@ -453,7 +463,7 @@ export function planDetailDx(input: {
     w.line(pts);
     for (const [px, py] of pts) if (verticals.some((v) => Math.abs(v - px) < 0.5)) w.via(px, py);
   }
-  return { positions, networksH: f.netH, items: w.items, lits, rowGroup, x2: input.right, y2: f.y2, x1, frame: f };
+  return { positions, networksH: f.netH, items: w.items, folds: w.folds, lits, rowGroup, x2: input.right, y2: f.y2, x1, frame: f };
 }
 
 // --- the pulse ---
