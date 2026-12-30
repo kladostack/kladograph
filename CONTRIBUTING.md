@@ -89,10 +89,16 @@ The documentation has two halves.
 - **For contributors.** `doc/developer-guide/` explains how the code is
   built, and holds the design reference the map follows.
 
+A feature and its documentation ship in the same pull request. Once it is merged, the
+docs describe it as part of the product, and no page still calls it planned or a
+preview. A limit goes under the feature's known limits, and a feature that is off by
+default says how to turn it on.
+
 When behaviour changes, update the page that describes it. In particular:
 
 | Change | Update |
 |---|---|
+| A new feature or a new kind of resource | The feature lists in `README.md`, `doc/architecture.md`, and `doc/user-guide/README.md`, and its own section or page in `doc/user-guide/` |
 | A setting or an environment variable | `doc/operator-manual/configuration.md`, and the install page that sets it |
 | A Helm value | The `# --` comment in `values.yaml`, then run `deploy/helm/helm-docs.sh` |
 | The Helm page's text | `deploy/helm/docs/install-helm.md.gotmpl`, then run `deploy/helm/helm-docs.sh`. Never edit `doc/install/helm/README.md` |

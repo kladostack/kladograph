@@ -46,12 +46,6 @@ table is not there when none of your accounts do, when the collector's role
 [may not read it](../install/aws-access.md#without-the-permissions), or when its
 collection is [turned off](../install/aws-access.md#turn-it-off).
 
-**This is a preview.** It was built and tested with sample data and the published
-description of the AWS API, not yet with real circuits. If your map differs from
-what AWS shows, please
-[open an issue](https://github.com/kladostack/kladograph/issues), without real
-account ids or addresses.
-
 ![The path of one circuit, lit from the VPN Gateways to Customer Networks](images/direct-connect.png)
 
 | Column | Holds |
@@ -96,6 +90,10 @@ reach, as described in [Account view](account-view.md#direct-connect).
 - **VPN over a public virtual interface.** AWS does not report it, so the map can
   miss one or show one that takes another way.
 - **Dynamic map only.** The Account tree and IPAM do not show Direct Connect.
+- **Tested with sample data.** The tests use made-up circuits that follow the AWS API
+  description. If your map differs from what AWS shows, please
+  [open an issue](https://github.com/kladostack/kladograph/issues), without real
+  account ids or addresses.
 
 ### Open a card
 
