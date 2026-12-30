@@ -58,8 +58,8 @@ Networks. After 3 seconds a pulse runs along it. Hover an object to see its
 account and region as a box around it.
 
 An open Resource Detail window covers part of the box. Roll the window up, or hold
-Alt to see through it. Direct Connect is a preview, with these
-[known limits](dynamic-map.md#known-limits).
+Alt to see through it. The [known limits](dynamic-map.md#known-limits) are the same as
+on the overview.
 
 ## The ingress column
 

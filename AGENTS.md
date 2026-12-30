@@ -185,7 +185,9 @@ and never write a release number in a doc command. A pinned install writes
 
 ### Docs
 
-Docs change in the same change as the behaviour.
+Docs change in the same change as the behaviour. A feature that ships is
+documented as supported in that change, and no page still calls it planned or a
+preview.
 [CONTRIBUTING.md](CONTRIBUTING.md#documentation) lists which page each kind of
 change updates, and the writing rules that `scripts/check_doc_style.py`
 enforces. Pages for everyone have no file paths, class names, or code.

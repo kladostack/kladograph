@@ -7,9 +7,9 @@
 A live, browser-based map of your cloud network, on AWS today. A collector reads the
 network resources of all your AWS accounts, writes them into a graph
 database, and a web map draws it. It covers Transit Gateways and their Route
-Tables, VPCs, subnets, gateways, peerings, VPN, Load Balancers, API Gateways,
-CloudFront, WAF, and Shield. Direct Connect is a
-[preview](doc/user-guide/dynamic-map.md#direct-connect). It only reads from AWS.
+Tables, VPCs, subnets, gateways, peerings, VPN, Direct Connect, Load Balancers,
+API Gateways, CloudFront, WAF, Shield, Network ACLs, and Security Groups. It only
+reads from AWS.
 
 [![The account view, with a VPC opened to show its traffic and its ingress map](doc/user-guide/images/account-view-demo.webp)](doc/user-guide/account-view.md)
 
@@ -19,6 +19,11 @@ CloudFront, WAF, and Shield. Direct Connect is a
   owner, and the routes between them.
 - **Drill down** from all Transit Gateways to one account's Route Tables,
   VPCs, and subnets, with egress and ingress traffic per Route Table.
+- **Direct Connect.** See which circuits your gateways use, and the networks
+  [behind them](doc/user-guide/dynamic-map.md#direct-connect).
+- **Network ACLs and Security Groups.** Read the rules of a subnet or a VPC, and
+  find the groups that are open to the internet. You
+  [turn them on](doc/user-guide/security-rules.md#turn-it-on) with one setting.
 - **Account tree and IPAM.** See the address space per account, the
   overlaps, and the free blocks.
 - **Live.** The map updates when a collection finishes, and tells you which
