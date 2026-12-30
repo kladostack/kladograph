@@ -672,19 +672,17 @@ function cgwAccountGroups(
         return group;
       });
     // Regions sit left to right and wrap inside the account once the next
-    // region would pass the tier width.
+    // region would pass the tier width. The width is the drawn one: regions
+    // stand on the card columns, so it is more than their own widths together.
+    const cardMaxW = regionMaxW + 2 * m.insetX;
     const regionRows: CgwRegionGroup[][] = [];
     let line: CgwRegionGroup[] = [];
-    let lineW = 0;
     for (const reg of regions) {
-      const next = line.length === 0 ? reg.w : lineW + m.frameGap + reg.w;
-      if (line.length > 0 && next > regionMaxW) {
+      if (line.length > 0 && accountRowWidth([...line, reg], m) > cardMaxW) {
         regionRows.push(line);
         line = [reg];
-        lineW = reg.w;
       } else {
         line.push(reg);
-        lineW = next;
       }
     }
     if (line.length > 0) regionRows.push(line);
