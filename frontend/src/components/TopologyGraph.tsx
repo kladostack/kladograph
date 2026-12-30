@@ -1181,6 +1181,11 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
   const checkOverflow = useCallback(() => {
     const cy = cyRef.current;
     if (!cy || cy.destroyed()) return;
+    // In a tween the rows are away from the board: measured again once it lands.
+    if (layerRef.current?.tweening()) {
+      overflowCheckRef.current();
+      return;
+    }
     // The same moment the content may have changed: scroll bars measure again.
     scrollRef.current?.invalidate();
     if (boardModeRef.current) {
@@ -1694,13 +1699,15 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
   // clicked card's line where it was on screen.
   // `fill` is Fit to Screen with a card open, or opening another card in its
   // place: the package's lines may be filled again.
+  // `change` is isolate or the way back: it shows and hides rows, the board gets
+  // a full pass, and the view ends at `view` or else at the fit.
   const placeCoreAnimated = useCallback(
-    (focusKey: string | null, fill = false) => {
+    (focusKey: string | null, fill = false, change?: { apply: () => void; view?: { zoom: number; pan: { x: number; y: number } } }) => {
       const cy = cyRef.current;
       const layer = layerRef.current;
       const scene = sceneRef.current;
       if (!cy) return;
-      if (fill) setFitPrompt(false);
+      if (fill || change) setFitPrompt(false);
       layer?.finish();
       const before = layer?.snapshot();
       const placesOf = () => scene.nodes(".core-card, .dx-card").map((n) => `${Math.round(n.x)},${Math.round(n.y)}`).join();
@@ -1729,18 +1736,32 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
       // Parked only once the view is measured: a parked row would count as part
       // of the board, and the fit would shrink it to nothing.
       const park: (() => void)[] = [];
+      change?.apply();
       cy.batch(() => {
-        arrange(true, fill);
+        arrange(!change, fill);
         syncLoadBalancers();
         relightTraySelection();
         if (!animate) return;
         sceneRef.current.graphRows(cy).all.filter(".tray-card").forEach((n) => {
           const from = rowsBefore.get(n.id());
           // A region port is never seen, and a Shield is not drawn as a row.
-          if (!from || n.is(".VpcPort, .ShieldTier")) return;
+          if (n.is(".VpcPort, .ShieldTier")) return;
           const tucked = n.hasClass("card-tucked");
           const to = { ...n.position() };
           const size = { w: cgwBoxWidth(n), h: cgwBoxHeight(n) };
+          const shown = !change || n.visible();
+          if (!from) {
+            // Isolate had hidden it.
+            if (!change || !shown || tucked || to.x <= PARKED.x / 2) return;
+            ghosts.push({ kind: "in", from: to, to, ...size, look: rowLook(n, paletteRef.current) });
+            restore.push({ n, to, untuck: false });
+            park.push(() => n.position(PARKED));
+            return;
+          }
+          if (!shown) {
+            if (!from.tucked && from.x > PARKED.x / 2) ghosts.push({ kind: "out", from, to: from, ...size, look: from.look });
+            return;
+          }
           if (from.tucked && !tucked) {
             ghosts.push({ kind: "in", from: to, to, ...size, look: rowLook(n, paletteRef.current) });
             restore.push({ n, to, untuck: true });
@@ -1771,8 +1792,8 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
       const panFrom = { ...cy.pan() };
       let zoomTo = zoomFrom;
       let panTo = { ...panFrom };
-      if (fill || !coreRef.current.primary) {
-        const view = overviewViewport();
+      if (fill || change || !coreRef.current.primary) {
+        const view = change?.view ?? overviewViewport();
         if (view) {
           zoomTo = view.zoom;
           panTo = view.pan;
@@ -1817,6 +1838,8 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
           });
           relayoutingRef.current = false;
           setFitPrompt(overflows);
+          // The scroll bars last measured the board on its way.
+          overflowCheckRef.current(0);
           rehoverRef.current();
         },
         [],
@@ -2541,21 +2564,28 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
     if (before) cy.viewport(before.viewport);
   }, [applyVisibility, runLayout, clearSelection]);
 
-  // Isolate: only the open card's group stays on the board, which re-lays out
-  // small and fits. The viewport is kept for the way back.
+  // Isolate: only the open card's group stays on the board, which slides into a
+  // small layout that fits. The viewport is kept for the way back.
   const enterIsolate = useCallback(() => {
     const cy = cyRef.current;
     if (!cy || isolateRef.current || !boardModeRef.current || !coreRef.current.primary) return;
+    // A slide still running ends first, so its rows are back in their places.
+    layerRef.current?.finish();
     const rowCard = sceneRef.current.rowCard;
     const rows = isolateRows(isolateCards(coreRef.current, rowCard), rowCard);
     // The DX table keeps what the shown gateways reach.
     for (const id of dxOfPage(rows, [], dxLinks(cy))) rows.add(id);
-    isolateRef.current = { rows, viewport: { zoom: cy.zoom(), pan: { ...cy.pan() } } };
-    setIsolated(true);
+    const viewport = { zoom: cy.zoom(), pan: { ...cy.pan() } };
+    resetHoverNow();
     clearSelection();
-    applyVisibility();
-    runLayout(true);
-  }, [applyVisibility, runLayout, clearSelection]);
+    placeCoreAnimated(null, false, {
+      apply: () => {
+        isolateRef.current = { rows, viewport };
+        setIsolated(true);
+        applyVisibility();
+      },
+    });
+  }, [applyVisibility, placeCoreAnimated, clearSelection, resetHoverNow]);
 
   // Escape or Return: the whole board again, the same cards and the same view.
   // A full pass gives the same wrap as before, so every card is back in place.
@@ -2563,13 +2593,16 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
     const cy = cyRef.current;
     const iso = isolateRef.current;
     if (!cy || !iso) return;
-    isolateRef.current = null;
-    setIsolated(false);
+    resetHoverNow();
     clearSelection();
-    applyVisibility();
-    runLayout(true);
-    cy.viewport(iso.viewport);
-  }, [applyVisibility, runLayout, clearSelection]);
+    placeCoreAnimated(null, false, {
+      apply: () => {
+        dropIsolate();
+        applyVisibility();
+      },
+      view: iso.viewport,
+    });
+  }, [applyVisibility, placeCoreAnimated, clearSelection, resetHoverNow, dropIsolate]);
   useEscapeLayer(isolated && overview, exitIsolate);
 
   // The magnifier: on, a lens follows the pointer with the cursor at its

@@ -30,11 +30,28 @@ test.describe("Shortcuts", () => {
     await expect(page.locator(".graph-container")).toBeVisible();
   });
 
-  test("the legend explains the map and no longer lists shortcuts", async ({ page }) => {
+  test("the Legend opens from its icon, explains the map, and lists no shortcuts", async ({ page }) => {
     await openMap(page);
     const legend = page.getByRole("complementary", { name: "Legend" });
-    await legend.getByRole("button", { name: "Legend" }).click();
+    const icon = page.getByRole("button", { name: "Legend", exact: true }).and(page.locator(".legend-btn"));
+    await expect(legend).toHaveCount(0);
+    await icon.click();
     await expect(legend).toContainText("Hand badge");
+    await expect(legend).toContainText("VPN over Direct Connect");
     await expect(legend).not.toContainText("Shortcuts");
+    // Closing gives the focus back to the icon, without its tooltip.
+    await legend.getByRole("button", { name: "Close Legend" }).click();
+    await expect(legend).toHaveCount(0);
+    await expect(icon).toBeFocused();
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+
+    await icon.click();
+    await page.reload();
+    await expect(legend).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(legend).toHaveCount(0);
+    // It belongs to the dynamic map.
+    await page.keyboard.press("2");
+    await expect(icon).toHaveCount(0);
   });
 });

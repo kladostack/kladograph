@@ -7,9 +7,11 @@ export function usePanelDrag(
   min: number,
   max: number,
   grow: "east" | "west",
+  // The room there is now, when that can be less than `max`.
+  room?: () => number,
 ) {
   const [width, setWidth] = useState(initial);
-  const drag = useRef<{ x: number; w: number } | null>(null);
+  const drag = useRef<{ x: number; w: number; max: number } | null>(null);
 
   useEffect(() => {
     return () => {
@@ -22,7 +24,7 @@ export function usePanelDrag(
     if (e.button !== 0) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { x: e.clientX, w: width };
+    drag.current = { x: e.clientX, w: width, max: Math.min(max, room?.() ?? max) };
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
   }
@@ -31,7 +33,7 @@ export function usePanelDrag(
     const d = drag.current;
     if (!d) return;
     const delta = grow === "east" ? e.clientX - d.x : d.x - e.clientX;
-    const next = Math.min(max, Math.max(min, Math.round(d.w + delta)));
+    const next = Math.max(min, Math.min(d.max, Math.round(d.w + delta)));
     setWidth(next);
   }
 

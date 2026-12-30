@@ -130,6 +130,18 @@ COLLECT_DIRECT_CONNECT=false uv run python -m collector --feed-local --reset
 Use `--reset`, because `--update` removes nothing. The seed script has
 `--no-direct-connect` for the same purpose.
 
+The samples also hold Network ACLs, Security Groups, and prefix lists, which are off by
+default. Turn them on for a feed like this:
+
+```bash
+COLLECT_SECURITY_RULES=true uv run python -m collector --feed-local --reset
+```
+
+Only the feed needs the variable, not the API. The seed script has `--security-rules`. The accounts
+`example-kfx-*` have the longest rule sets. Every Subnet there has a Network ACL and
+three Security Groups with more than 10 rules, prefix lists, and more than 5 kinds of
+resource in each group.
+
 `--write-accounts` replaces the `99999` ids in `ACCOUNTS_FILE` and keeps the
 others. Without it, the ids are printed. The previous `99999` files are
 removed first.

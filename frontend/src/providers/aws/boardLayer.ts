@@ -577,19 +577,28 @@ export class BoardLayer {
   // it will be, so the next one lands on what is under the pointer.
   private endOnInput(): void {
     const surface = this.cy.container();
+    const onTile = (e: Event) => !!(e.target as Element).closest?.(".canvas-prompts");
     const press = (e: Event) => {
+      // A tile ends it on its click. Ending it here redraws the board between
+      // the press and the release, and a short tap then misses the tile.
+      if (onTile(e)) return;
       if (surface?.contains(e.target as Node)) e.stopPropagation();
       this.finish();
     };
-    const wheel = () => this.finish();
+    const stop = () => this.finish();
+    const click = (e: Event) => {
+      if (onTile(e)) this.finish();
+    };
     const at = { capture: true, passive: true } as const;
     this.host.addEventListener("mousedown", press, at);
     this.host.addEventListener("touchstart", press, at);
-    this.host.addEventListener("wheel", wheel, at);
+    this.host.addEventListener("wheel", stop, at);
+    this.host.addEventListener("click", click, at);
     this.endInput = () => {
       this.host.removeEventListener("mousedown", press, at);
       this.host.removeEventListener("touchstart", press, at);
-      this.host.removeEventListener("wheel", wheel, at);
+      this.host.removeEventListener("wheel", stop, at);
+      this.host.removeEventListener("click", click, at);
       this.endInput = null;
     };
   }
@@ -1409,7 +1418,7 @@ export class BoardLayer {
       }
       return;
     }
-    show(this.comets, `${pulse.sig}|${pulse.began}|${p.protectSheath}|${p.protectGlow}`, (zoom) => {
+    show(this.comets, `${pulse.sig}|${pulse.began}|${p.dxPulse}|${p.dxPulseGlow}`, (zoom) => {
       const { total, parts } = planPulse(pulse.lits);
       if (parts.length > 0) this.comets.comet(stretches(parts), this.pulseLook(total, pulse.began, zoom), zoom, this.dpr, STILL.matches);
     });
@@ -1439,7 +1448,7 @@ export class BoardLayer {
   private pulseLook(total: number, began: number, zoom: number): Comet {
     const p = this.palette;
     const scale = this.dxStyle().scale;
-    const ball = (ROUTE_LIT_W + 2 * p.protectSheathPad) * scale;
+    const ball = (ROUTE_LIT_W + 2 * p.dxPulsePad) * scale;
     const tail = PULSE_TAIL * scale;
     return {
       tail,
@@ -1450,7 +1459,7 @@ export class BoardLayer {
       everyMs: PULSE_EVERY_MS,
       still: PULSE_STILL,
       paint: (ctx) => {
-        ctx.fillStyle = p.protectSheath;
+        ctx.fillStyle = p.dxPulse;
         for (let u = 0; u < tail; u++) {
           const k = 1 - u / tail;
           const w = ball * (0.35 + 0.65 * k);
@@ -1458,7 +1467,7 @@ export class BoardLayer {
           ctx.fillRect(-u - 1, -w / 2, 1, w);
         }
         ctx.globalAlpha = 1;
-        ctx.shadowColor = p.protectGlow;
+        ctx.shadowColor = p.dxPulseGlow;
         ctx.shadowBlur = p.protectGlowBlur * this.dpr;
         ctx.beginPath();
         ctx.arc(0, 0, ball / 2, 0, Math.PI * 2);

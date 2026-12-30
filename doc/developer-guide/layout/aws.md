@@ -582,6 +582,10 @@ canvas's bottom-left corner, left of the fit prompt.
   backbone runs on without a gap down to the last ingress line.
 - While isolated, a click on a card title neither opens nor closes a card.
   Hover, click lighting, the detail window, and the launch tab work as usual.
+- Isolate and Exit isolate are the same 1500 ms slide as
+  [Fit to Screen with a card open](#fit-to-screen-with-a-card-open). The kept cards,
+  both tables, and the wires slide and resize, and the other cards fade. A click or
+  the wheel on the map ends the slide. Exit isolate works before Isolate has finished.
 - The tile turns into Exit isolate, with the Return glyph. Exit isolate or
   Escape puts the whole board back with the same cards, the same places, and
   the same zoom and pan as before. There is no refit.

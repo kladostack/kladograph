@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useRailTip } from "./panelChrome";
-import { initialManualRolled, saveManualRolled } from "../detailWindow";
 import { useEscapeLayer } from "./useEscapeLayer";
-import { BookGlyph } from "./glyphs";
+import { LegendGlyph } from "./glyphs";
 import type { ManualSection, ManualSwatch } from "../providers/aws/mapManual";
 
 interface Props {
   // The provider's manual: routes, traffic, objects.
   sections: ManualSection[];
+  onClose: () => void;
+  // The left menu's Legend icon, which gets the focus back.
+  buttonRef: RefObject<HTMLButtonElement>;
   // The settings window is open: its keys are its own.
   paused?: boolean;
   // Expanded to the middle of the screen (the detail window holds its keys).
@@ -17,31 +19,36 @@ interface Props {
   raised?: boolean;
 }
 
-// The map manual, titled "Legend": the detail window's glass in the canvas's bottom-right
-// corner, in every view. Its title bar always shows; a click on it rolls the
-// manual up or down, and the reader's choice is kept. Expand opens it in the
-// middle of the screen over the scrim; Escape docks it, then rolls it up. Holding Alt
-// makes it see-through, like the detail window. It never resizes the canvas.
-export default function MapManual({ sections, paused = false, onCenterChange, raised = false }: Props) {
+// The map manual, titled "Legend": the detail window's glass beside the left
+// menu, opened and closed by the menu's Legend icon. Expand opens it in the
+// middle of the screen over the scrim; Escape docks it, then closes it. Holding
+// Alt makes it see-through, like the detail window. It never resizes the canvas.
+export default function MapManual({ sections, onClose, buttonRef, paused = false, onCenterChange, raised = false }: Props) {
   const tip = useRailTip("left");
-  const [rolled, setRolled] = useState(initialManualRolled);
   const [center, setCenter] = useState(false);
   const [peek, setPeek] = useState(false);
   const changeRef = useRef(onCenterChange);
   changeRef.current = onCenterChange;
 
-  useEffect(() => saveManualRolled(rolled), [rolled]);
   useEffect(() => changeRef.current?.(center), [center]);
 
-  // Escape docks an expanded manual and rolls up a docked one, when it is the
+  const ref = useRef<HTMLElement>(null);
+
+  function close() {
+    // Focus inside the window goes back to the icon, not to the page.
+    if (ref.current?.contains(document.activeElement)) buttonRef.current?.focus();
+    onClose();
+  }
+
+  // Escape docks an expanded manual and closes a docked one, when it is the
   // panel opened or used last.
   const raise = useEscapeLayer(
-    center || !rolled,
+    true,
     () => {
       if (center) setCenter(false);
-      else setRolled(true);
+      else close();
     },
-    { stage: `${center}:${rolled}` },
+    { stage: center },
   );
 
   useEffect(() => {
@@ -64,25 +71,22 @@ export default function MapManual({ sections, paused = false, onCenterChange, ra
     };
   }, [paused, center]);
 
-  const showBody = center || !rolled;
   const classes = ["detail-window", "map-manual", center ? "is-center" : "is-corner"];
   if (peek) classes.push("is-peek");
-  if (!showBody) classes.push("is-rolled");
   if (raised) classes.push("is-raised");
 
   const window_ = (
-    <aside className={classes.join(" ")} aria-label="Legend" onPointerDown={raise}>
+    <aside ref={ref} className={classes.join(" ")} aria-label="Legend" onPointerDown={raise}>
       <div className="detail-window-head">
         <button
           type="button"
           className="detail-window-title"
-          aria-expanded={showBody}
           disabled={center}
-          onClick={() => setRolled((v) => !v)}
-          title={center ? undefined : showBody ? "Roll down" : "Roll up"}
+          onClick={close}
+          title={center ? undefined : "Close"}
         >
           <span className="detail-window-glyph" aria-hidden="true">
-            <BookGlyph />
+            <LegendGlyph />
           </span>
           <span className="detail-window-names">
             <span className="panel-title">Legend</span>
@@ -91,12 +95,12 @@ export default function MapManual({ sections, paused = false, onCenterChange, ra
         <button
           type="button"
           className="detail-window-btn"
-          aria-label={center ? "Dock to the corner" : "Expand to the middle of the screen"}
+          aria-label={center ? "Dock beside the menu" : "Expand to the middle of the screen"}
           onClick={() => {
             tip.clear();
             setCenter((v) => !v);
           }}
-          {...tip.bind(center ? "Dock" : "Expand", center ? "Back to the corner (Esc)" : "Opens in the middle of the screen")}
+          {...tip.bind(center ? "Dock" : "Expand", center ? "Back beside the menu (Esc)" : "Opens in the middle of the screen")}
         >
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <path
@@ -117,17 +121,16 @@ export default function MapManual({ sections, paused = false, onCenterChange, ra
           <button
             type="button"
             className="detail-window-btn"
-            aria-label={showBody ? "Roll down to the title bar" : "Roll up"}
-            aria-expanded={showBody}
+            aria-label="Close Legend"
             onClick={() => {
               tip.clear();
-              setRolled((v) => !v);
+              close();
             }}
-            {...tip.bind(showBody ? "Roll down" : "Roll up", "Or a click on the title")}
+            {...tip.bind("Close", "Esc, or a click on the title")}
           >
             <svg viewBox="0 0 20 20" aria-hidden="true">
               <path
-                d={showBody ? "M6 8.5l4 4 4-4" : "M6 11.5l4-4 4 4"}
+                d="M12 5 7 10l5 5"
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="1.7"
@@ -138,32 +141,30 @@ export default function MapManual({ sections, paused = false, onCenterChange, ra
           </button>
         )}
       </div>
-      {showBody && (
-        <div className="detail-window-body map-manual-body">
-          {sections.map((s) => (
-            <section key={s.title} className="map-manual-section">
-              <h3 className="info-section-title">{s.title}</h3>
-              <ul>
-                {s.rows.map((r) => (
-                  <li key={r.name} className="map-manual-row">
-                    <span className="map-manual-sample" aria-hidden="true">
-                      {r.swatch ? (
-                        <Swatch s={r.swatch} />
-                      ) : r.icon ? (
-                        <img src={r.icon} alt="" />
-                      ) : null}
-                    </span>
-                    <span className="map-manual-text">
-                      <span className="map-manual-name">{r.name}</span>
-                      <span className="map-manual-desc">{r.text}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
-      )}
+      <div className="detail-window-body map-manual-body">
+        {sections.map((s) => (
+          <section key={s.title} className="map-manual-section">
+            <h3 className="info-section-title">{s.title}</h3>
+            <ul>
+              {s.rows.map((r) => (
+                <li key={r.name} className="map-manual-row">
+                  <span className="map-manual-sample" aria-hidden="true">
+                    {r.swatch ? (
+                      <Swatch s={r.swatch} />
+                    ) : r.icon ? (
+                      <img src={r.icon} alt="" />
+                    ) : null}
+                  </span>
+                  <span className="map-manual-text">
+                    <span className="map-manual-name">{r.name}</span>
+                    <span className="map-manual-desc">{r.text}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
       {tip.node}
     </aside>
   );
@@ -188,7 +189,7 @@ function Swatch({ s }: { s: ManualSwatch }) {
     <svg width="40" height="16" viewBox="0 0 40 16">
       {s.sheath && <rect x="0" y="3" width="40" height="10" rx="2" fill={s.sheath} />}
       {ys.map((y) => (
-        <rect key={y} x="0" y={y - w / 2} width="40" height={w} fill={s.color} opacity={s.alpha ?? 1} />
+        <path key={y} d={`M0 ${y}h40`} stroke={s.color} strokeWidth={w} strokeDasharray={s.dashed ? "8 4" : undefined} opacity={s.alpha ?? 1} />
       ))}
       {s.highlight && <rect x="0" y="2" width="40" height="12" rx="6" fill={s.highlight.color} opacity={s.highlight.alpha} />}
       {s.via && <circle cx="20" cy="8" r="3.5" fill={s.color} opacity={s.alpha ?? 1} />}

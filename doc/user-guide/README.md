@@ -83,10 +83,10 @@ Pick a view in the left menu under **Layout**. All three show the same data.
 | Part | Where | What it does |
 |---|---|---|
 | Toolbar | Top | Account search, **Show all**, collapse, fit, and the light or dark theme. On the right, the **Auto** or **Manual** switch with **Collect now**, a green label while the map syncs or the collector collects, and the **Notices** button that opens the status window |
-| Left menu | Left edge | Cloud provider, layout, and filters, with shortcuts, documentation, and settings at the bottom |
+| Left menu | Left edge | Cloud provider, layout, and filters, with the Legend, shortcuts, documentation, and settings at the bottom |
 | Canvas | Middle | The map |
-| Resource Detail | Top right | Everything about the selected object |
-| Legend | Bottom right, in the Dynamic map | What every line, colour, and object means |
+| Resource Detail | Top right, or where you drag it | Everything about the selected object |
+| Legend | Its icon in the left menu, in the Dynamic map | What every line, colour, and object means |
 
 ## Search and filters
 

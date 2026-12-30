@@ -53,6 +53,8 @@ REGION_AZS = {
 ALB_ZONE = {"eu-central-1": "Z215JYRZR1TBD5", "us-east-1": "Z35SXDOTRQ7X7K", "eu-west-1": "Z32O12XQLNTSW2"}
 NLB_ZONE = {"eu-central-1": "Z3F0SRJ5LGBH90", "us-east-1": "Z26RNL4JYFTOTI", "eu-west-1": "Z2IFOLAFXWLO4F"}
 SUPERNET = "172.16.0.0/12"
+# The platform whose accounts have long rule sets on every subnet.
+RICH_RULES_CODE = "kfx"
 HUB_BLOCKS = {"eu": ipaddress.ip_network("172.16.0.0/16"), "us": ipaddress.ip_network("172.17.0.0/16"),
               "none": ipaddress.ip_network("172.18.0.0/16")}
 VPC_ROLES = ("app", "stream", "edge", "srv", "batch", "analytics", "logging")
@@ -641,6 +643,169 @@ class Builder:
                 groups = self._vpc_security_groups(vpc, lists[vpc.region], scanner.get(vpc.region), 340 if vpc is big else 0)
                 if not acct.code and "shared-srv" in vpc.role:
                     scanner[vpc.region] = (acct.id, groups["scanner"])
+                if acct.code == RICH_RULES_CODE:
+                    self._rich_rules(vpc, lists[vpc.region], groups, scanner.get(vpc.region))
+
+    def _rich_rules(self, vpc: Vpc, lists: dict[str, str], groups: dict[str, str],
+                    scanner: tuple[str, str] | None) -> None:
+        """Long rule sets on every subnet of one VPC: three groups, each used by
+        many kinds of resource, and more than ten entries in every ACL.
+
+        The ids come from the VPC's id, so the other samples stay the same.
+        """
+        acct, anywhere = vpc.account, "0.0.0.0/0"
+        prefix = vpc.name.removesuffix("-vpc")
+
+        def own_id(kind: str, key: str) -> str:
+            return f"{kind}-0{hashlib.sha256(f'{vpc.id}rich{key}'.encode()).hexdigest()[:16]}"
+
+        ids = {name: own_id("sg", name) for name in ("platform-baseline", "platform-gateway", "platform-data")}
+        known = {**groups, **ids}
+
+        def rule(protocol: str, first: int | None, last: int | None, *peers: str | tuple[str, str]) -> dict[str, Any]:
+            item: dict[str, Any] = {"IpProtocol": protocol, "IpRanges": [], "Ipv6Ranges": [], "PrefixListIds": [],
+                                    "UserIdGroupPairs": []}
+            if first is not None:
+                item.update(FromPort=first, ToPort=last)
+            for peer in peers:
+                value, text = peer if isinstance(peer, tuple) else (peer, "")
+                note = {"Description": text} if text else {}
+                if value in lists:
+                    item["PrefixListIds"].append({"PrefixListId": lists[value], **note})
+                elif value in known:
+                    item["UserIdGroupPairs"].append({"GroupId": known[value], "UserId": acct.id, **note})
+                elif ":" in value:
+                    item["Ipv6Ranges"].append({"CidrIpv6": value, **note})
+                else:
+                    item["IpRanges"].append({"CidrIp": value, **note})
+            return item
+
+        def tcp(port: int, *peers: str | tuple[str, str]) -> dict[str, Any]:
+            return rule("tcp", port, port, *peers)
+
+        shared = [tcp(9100, ("platform-baseline", "Node metrics"))]
+        if scanner:
+            shared[0]["UserIdGroupPairs"].append(
+                {"GroupId": scanner[1], "UserId": scanner[0], "Description": "Shared scanner"})
+        client = "web" if "web" in groups else "service"
+        inbound = {
+            "platform-baseline": [
+                rule("-1", None, None, ("platform-baseline", "Members")), *shared,
+                tcp(22, ("offices", "SSH from the offices"), ("10.200.8.0/24", "Jump hosts")),
+                tcp(3389, ("offices", "Remote desktop")),
+                tcp(443, (vpc.cidr, "Inside the VPC"), ("platform-gateway", "From the gateway"), ("partners", "Partner sites")),
+                rule("tcp", 8080, 8090, ("platform-gateway", "Service ports"), (client, "Clients")),
+                rule("udp", 53, 53, (SUPERNET, "DNS")), tcp(53, (SUPERNET, "DNS over TCP")),
+                rule("udp", 123, 123, (SUPERNET, "Time")), rule("udp", 514, 514, (vpc.cidr, "Syslog")),
+                rule("icmp", 8, -1, (SUPERNET, "Ping")),
+                rule("tcp", 30000, 32767, ("platform-gateway", "Node ports")),
+            ],
+            "platform-gateway": [
+                tcp(80, (anywhere, "Redirect to HTTPS"), ("::/0", "Redirect to HTTPS")),
+                tcp(443, (anywhere, "Public HTTPS"), ("::/0", "Public HTTPS"), ("cloudfront", "CloudFront")),
+                tcp(8443, ("partners", "Partner sites"), ("offices", "Offices")),
+                tcp(9443, ("203.0.113.64/27", "Monitoring vendor"), ("2001:db8:40::/48", "Monitoring vendor")),
+                tcp(8500, ("platform-baseline", "Service registry")), rule("udp", 443, 443, (anywhere, "HTTP/3")),
+                rule("tcp", 15000, 15010, ("platform-baseline", "Proxy admin")),
+                tcp(22, ("legacy", "Old access list")),
+            ],
+            "platform-data": [
+                tcp(5432, ("platform-baseline", "PostgreSQL"), (client, "PostgreSQL")),
+                tcp(3306, ("platform-baseline", "MySQL")), tcp(1433, ("10.200.16.0/20", "Reporting desktops")),
+                rule("tcp", 6379, 6380, ("platform-baseline", "Cache")), tcp(5439, ("offices", "Warehouse")),
+                tcp(9092, ("platform-baseline", "Events"), ("partners", "Partner events")),
+                tcp(2049, ("platform-baseline", "File shares"), (vpc.cidr, "File shares")),
+                tcp(27017, ("platform-baseline", "Documents")), tcp(9200, ("platform-gateway", "Search")),
+                rule("-1", None, None, ("platform-data", "Replication")),
+            ],
+        }
+        outbound = {
+            "platform-baseline": [
+                tcp(443, (anywhere, "HTTPS"), ("s3", "Object storage")), tcp(5432, ("platform-data", "PostgreSQL")),
+                rule("tcp", 6379, 6380, ("platform-data", "Cache")), rule("udp", 53, 53, (SUPERNET, "DNS")),
+                tcp(2049, ("platform-data", "File shares")), rule("-1", None, None, ("platform-baseline", "Members")),
+            ],
+            "platform-gateway": [rule("tcp", 8080, 8090, ("platform-baseline", "Service ports")),
+                                 tcp(9200, ("platform-data", "Search")), tcp(443, ("s3", "Access logs"))],
+            "platform-data": [tcp(443, ("s3", "Backups")), rule("-1", None, None, ("platform-data", "Replication"))],
+        }
+        for name, group_id in ids.items():
+            acct.add("SecurityGroup", group_id, vpc.region, {
+                "GroupId": group_id, "GroupName": f"{prefix}-{name}", "Description": f"{name} of {prefix}",
+                "VpcId": vpc.id, "OwnerId": acct.id, "Tags": tags(Name=f"{prefix}-{name}"),
+                "IpPermissions": inbound[name], "IpPermissionsEgress": outbound[name]})
+
+        # Group -> (type, description) of the interfaces that use it on each subnet.
+        def users(subnet: Subnet) -> dict[str, list[tuple[str, str]]]:
+            function = "AWS Lambda VPC ENI-{}-{}-00000000-0000-4000-8000-000000000000"
+            endpoint = f"VPC Endpoint Interface vpce-{own_id('vpce', subnet.id)[5:]}"
+            files = f"EFS mount target for fs-{own_id('fs', '')[3:]} (fsmt-{own_id('fsmt', subnet.id)[5:]})"
+            return {
+                "platform-baseline": [
+                    ("instance", ""), ("instance", ""), ("lambda", function.format(prefix, "platform-jobs")),
+                    ("interface", f"Amazon EKS {prefix}-platform"), ("vpc_endpoint", endpoint), ("interface", files),
+                    ("interface", "RDSNetworkInterface"), ("interface", f"ElastiCache {prefix}-platform-001"),
+                ],
+                "platform-gateway": [
+                    ("instance", ""), ("interface", f"ELB app/{prefix}-platform/example"), ("vpc_endpoint", endpoint),
+                    ("lambda", function.format(prefix, "authorizer")), ("api_gateway_managed", ""),
+                    ("interface", f"Amazon EKS {prefix}-platform"),
+                ],
+                "platform-data": [
+                    ("interface", "RDSNetworkInterface"), ("interface", f"ElastiCache {prefix}-platform-001"),
+                    ("interface", "RedshiftNetworkInterface"), ("interface", "DMSNetworkInterface"), ("interface", files),
+                    ("lambda", function.format(prefix, "loader")), ("instance", ""),
+                ],
+            }
+
+        for subnet in vpc.subnets:
+            for name, used in users(subnet).items():
+                for i, (kind, text) in enumerate(used):
+                    eni_id = own_id("eni", f"{name}-{i}-{subnet.id}")
+                    acct.add("NetworkInterface", eni_id, vpc.region, {
+                        "NetworkInterfaceId": eni_id, "SubnetId": subnet.id, "VpcId": vpc.id,
+                        "InterfaceType": "interface" if kind == "instance" else kind, "Description": text,
+                        "Groups": [{"GroupId": ids[name], "GroupName": f"{prefix}-{name}"}],
+                        **({"Attachment": {"InstanceId": eni_id.replace("eni-", "i-", 1)}} if kind == "instance" else {})})
+        self._rich_acls(vpc, own_id("acl", ""), prefix)
+
+    def _rich_acls(self, vpc: Vpc, acl_id: str, prefix: str) -> None:
+        """Moves the default ACL's subnets to one of their own, and adds entries to all but the default."""
+        def entry(number: int, action: str, egress: bool, protocol: str, cidr: str, first: int | None = None,
+                  last: int | None = None) -> dict[str, Any]:
+            return {"RuleNumber": number, "RuleAction": action, "Egress": egress, "Protocol": protocol,
+                    "Ipv6CidrBlock" if ":" in cidr else "CidrBlock": cidr,
+                    **({"PortRange": {"From": first, "To": last or first}} if first else {})}
+
+        anywhere = "0.0.0.0/0"
+        extra = [
+            entry(300, "deny", False, "-1", "192.0.2.0/24"), entry(310, "deny", False, "6", anywhere, 23),
+            entry(320, "deny", False, "6", anywhere, 3389), entry(330, "allow", False, "6", "10.200.0.0/16", 22),
+            entry(340, "allow", False, "6", SUPERNET, 443), entry(350, "allow", False, "6", SUPERNET, 8080, 8090),
+            entry(360, "allow", False, "17", SUPERNET, 123), entry(370, "allow", False, "17", SUPERNET, 514),
+            entry(380, "allow", False, "6", vpc.cidr, 2049), entry(390, "allow", False, "6", "2001:db8:40::/48", 9443),
+            entry(300, "deny", True, "6", anywhere, 25), entry(310, "deny", True, "-1", "192.0.2.0/24"),
+            entry(320, "allow", True, "6", anywhere, 443), entry(330, "allow", True, "17", SUPERNET, 53),
+            entry(340, "allow", True, "17", SUPERNET, 123), entry(350, "allow", True, "6", "2001:db8:40::/48", 443),
+        ]
+        acls = [item for rtype, _id, _region, item in vpc.account.items
+                if rtype == "NetworkAcl" and item["VpcId"] == vpc.id]
+        default = next(item for item in acls if item["IsDefault"])
+        for item in acls:
+            if item is not default:
+                item["Entries"] = [*item["Entries"], *extra]
+        if not default["Associations"]:
+            return
+        moved, default["Associations"] = default["Associations"], []
+        vpc.account.add("NetworkAcl", acl_id, vpc.region, {
+            "Associations": [{**a, "NetworkAclId": acl_id} for a in moved],
+            "Entries": [
+                *extra, entry(400, "allow", False, "6", vpc.cidr, 1, 65535),
+                entry(410, "allow", False, "6", anywhere, 1024, 65535), entry(400, "allow", True, "-1", SUPERNET),
+                *(entry(32767, "deny", egress, "-1", anywhere) for egress in (True, False)),
+            ],
+            "IsDefault": False, "NetworkAclId": acl_id, "VpcId": vpc.id, "OwnerId": vpc.account.id,
+            "Tags": tags(Name=f"{prefix}-platform-acl")})
 
     def _prefix_lists(self, acct: Account, region: str) -> dict[str, str]:
         """Name -> id of one region's lists: AWS-managed, customer-managed, and shared in."""

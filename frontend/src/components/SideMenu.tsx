@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import {
   UNTAGGED_COLOR,
   UNTAGGED_ID,
@@ -11,7 +11,7 @@ import {
 import { PROVIDERS, type ProviderId } from "../providers";
 import type { FilterCategory } from "../types";
 import { topologyModesFor, type TopologyMode } from "../topology";
-import { BookGlyph, KeyboardGlyph } from "./glyphs";
+import { BookGlyph, KeyboardGlyph, LegendGlyph } from "./glyphs";
 import { useRailTip } from "./panelChrome";
 import { Tag } from "./FilterSettings";
 import { SHORTCUTS_TITLE } from "./ShortcutsModal";
@@ -33,6 +33,8 @@ interface Props {
   // Shared-tier accounts left by the filter, of all of them. null: no filter.
   filterSummary: { shown: number; total: number } | null;
   onManageFilters: () => void;
+  // The map manual, on the dynamic map only. Its window opens beside the icon.
+  legend?: { open: boolean; onToggle: () => void; buttonRef: Ref<HTMLButtonElement> };
   // The documentation window, over the whole screen.
   onOpenDocs: () => void;
   onOpenShortcuts: () => void;
@@ -68,6 +70,7 @@ export default function SideMenu({
   onFilterSelectionChange,
   filterSummary,
   onManageFilters,
+  legend,
   onOpenDocs,
   onOpenShortcuts,
   onOpenSettings,
@@ -222,6 +225,23 @@ export default function SideMenu({
           !!filterSummary,
         )}
         <div className="menu-spacer" />
+        {legend && (
+          <button
+            type="button"
+            ref={legend.buttonRef}
+            className="rail-btn menu-btn legend-btn"
+            aria-label="Legend"
+            aria-expanded={legend.open}
+            onClick={(e) => {
+              e.stopPropagation();
+              tip.clear();
+              legend.onToggle();
+            }}
+            {...tip.bind("Legend", "What every line, colour and object means")}
+          >
+            <LegendGlyph />
+          </button>
+        )}
         <button
           type="button"
           className="rail-btn menu-btn"

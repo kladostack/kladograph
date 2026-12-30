@@ -59,14 +59,18 @@ The DX table uses the same rows, cards, and wires, with these additions:
 | Use | Light | Dark |
 |---|---|---|
 | `×N` badge, its ring and its number, on a ground of the canvas colour | `#15803D` | `#4ADE80` |
-| Lit Direct Connect path, both views | The lit route under a band like the VPC peering one, `dxHighlight`, `#8B5A2B` at 55% | `dxHighlight`, `#A9743F` at 55% |
-| Pulse, a ball with a fading tail | `protectSheath` with `protectGlow` | The same roles |
+| Lit Direct Connect path, both views | The lit route under a band like the VPC peering one, `dxHighlight`, `#A855F7` at 55% | The same |
+| Pulse, a ball with a fading tail | `dxPulse`, `#1D4ED8`, with `dxPulseGlow`. The ball is wider, `dxPulsePad` | `dxPulse` and `dxPulseGlow`, the same colours as `protectSheath` and `protectGlow` |
 | DX of an account that is not collected | Dashed border, muted icon and text | The same |
 | Border of the detailed view's container | Idle wiring, dashed, 2px | The same |
 
 In the detailed view the line is 3.5 wide, the band 16, and the ball as wide as
 a protected route. In the overview the line is as wide as every lit route there,
-which is 8, and the band and the ball are 1.6 times larger.
+which is 8, and the band and the ball are 1.6 times larger. On the light board the
+ball is about 40% wider than a protected route, so it nearly fills the band.
+
+A protected route colour picked in Settings also colours the pulse in the dark theme.
+The blue pulse of the light theme does not follow it.
 
 Opening a card lights nothing. Only a hover or a click on an object or a
 region card lights its path.

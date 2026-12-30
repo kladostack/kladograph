@@ -147,9 +147,11 @@ export async function openAccount(page: Page, name: string): Promise<void> {
 }
 
 export async function chooseLayout(page: Page, layout: "Dynamic map" | "Account tree" | "IPAM"): Promise<void> {
-  await page.getByRole("button", { name: "Layout" }).click();
+  await page.getByRole("button", { name: "Layout", exact: true }).click();
   await page.getByRole("radiogroup", { name: "Layout" }).getByText(layout, { exact: true }).click();
   await page.keyboard.press("Escape");
+  // Until it has folded away, a click on the icon would only close it.
+  await expect(page.getByRole("radiogroup", { name: "Layout" })).toHaveCount(0);
 }
 
 type Fixtures = { consoleErrors: string[] };

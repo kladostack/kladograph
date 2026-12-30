@@ -37,19 +37,37 @@ export function MagnifierGlyph() {
   );
 }
 
-// An open book: the documentation and the map manual.
-export function BookGlyph() {
+// Glyphs from Tabler Icons, on its own 24px grid.
+function TablerGlyph({ d }: { d: string }) {
   return (
-    <svg viewBox="0 0 20 20" aria-hidden="true">
-      <path
-        d="M10 5.5C8.5 4.3 6.3 3.8 3.5 4v11c2.8-.2 5 .3 6.5 1.5 1.5-1.2 3.7-1.7 6.5-1.5V4c-2.8-.2-5 .3-6.5 1.5Zm0 0v11"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d={d} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
+}
+
+// Tabler `book`: the documentation.
+export function BookGlyph() {
+  return <TablerGlyph d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0M3 6l0 13M12 6l0 13M21 6l0 13" />;
+}
+
+// Tabler `list-details`, samples beside their text: the map manual.
+export function LegendGlyph() {
+  return (
+    <TablerGlyph d="M13 5h8M13 9h5M13 15h8M13 19h5M3 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4M3 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" />
+  );
+}
+
+// Tabler `arrows-move`: drag the window from here.
+export function MoveGlyph() {
+  return (
+    <TablerGlyph d="M18 9l3 3l-3 3M15 12h6M6 9l-3 3l3 3M3 12h6M9 18l3 3l3 -3M12 15v6M15 6l-3 -3l-3 3M12 3v6" />
+  );
+}
+
+// Tabler `arrow-back-up`: back to the original place.
+export function PutBackGlyph() {
+  return <TablerGlyph d="M9 14l-4 -4l4 -4M5 10h11a4 4 0 1 1 0 8h-1" />;
 }
 
 // A keyboard: the shortcuts window.

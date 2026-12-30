@@ -1353,6 +1353,7 @@ function placeLoadBalancerTier(
     insetY: m.insetY,
     accountId,
     cardKey: overviewCardKey("account", tierName, accountId),
+    animKey: `ingress|${overviewCardKey("account", tierName, accountId)}`,
     tierName,
     regionNames: regions.map((reg) => reg.name).filter((name) => name),
     members: items.map((n) => n.id()),
@@ -1368,6 +1369,7 @@ function placeLoadBalancerTier(
       const regionTop = by;
       addDeco(regionLeft + reg.w / 2, regionTop + reg.h / 2, reg.w, reg.h, "cgw-region", {
         cardKey: overviewCardKey("region", tierName, accountId, reg.name),
+        animKey: `ingress|${overviewCardKey("region", tierName, accountId, reg.name)}`,
         members: reg.items.map((n) => n.id()),
         accountId,
         tierName,
@@ -1379,10 +1381,11 @@ function placeLoadBalancerTier(
         const pillW = Math.min(reg.w - 2 * m.insetX, 8 + 14 + 6 + textW + 12);
         const pillY = regionTop + m.insetY + CGW_PILL_H / 2;
         addDeco(regionLeft + m.insetX + pillW / 2, pillY, pillW, CGW_PILL_H, "cgw-pill", {
+          animKey: `ingress-pill|${overviewCardKey("region", tierName, accountId, reg.name)}`,
           cgwLabel: reg.name,
           textMax: Math.max(24, pillW - 36),
         });
-        addDeco(regionLeft + m.insetX + 8 + 7, pillY, 14, 14, "cgw-pin");
+        addDeco(regionLeft + m.insetX + 8 + 7, pillY, 14, 14, "cgw-pin", { animKey: `ingress-pin|${overviewCardKey("region", tierName, accountId, reg.name)}` });
       }
       const contentTop = regionTop + (reg.name ? m.insetY + CGW_PILL_H + 10 : m.insetY);
       const topRight = reg.items[Math.min(reg.cols, reg.items.length) - 1];
@@ -1678,6 +1681,7 @@ function placeGlobalTier(
     insetY: m.insetY,
     accountId,
     cardKey: overviewCardKey("account", tierName, accountId),
+    animKey: `ingress|${overviewCardKey("account", tierName, accountId)}`,
     tierName,
     members: sorted.map((n) => n.id()),
   });
@@ -1686,6 +1690,7 @@ function placeGlobalTier(
   const regionTop = cardTop + m.insetY + m.titleH + m.afterTitle;
   addDeco(regionLeft + reg.w / 2, regionTop + reg.h / 2, reg.w, reg.h, "cgw-region", {
     cardKey: overviewCardKey("region", tierName, accountId, "global"),
+    animKey: `ingress|${overviewCardKey("region", tierName, accountId, "global")}`,
     accountId,
     globalRegion: true,
     members: sorted.map((n) => n.id()),
@@ -1696,10 +1701,11 @@ function placeGlobalTier(
   const pillW = Math.min(reg.w - 2 * m.insetX, 8 + 14 + 6 + textW + 12);
   const pillY = regionTop + m.insetY + CGW_PILL_H / 2;
   addDeco(regionLeft + m.insetX + pillW / 2, pillY, pillW, CGW_PILL_H, "cgw-pill", {
+    animKey: `ingress-pill|${overviewCardKey("region", tierName, accountId, "global")}`,
     cgwLabel: "global",
     textMax: Math.max(24, pillW - 36),
   });
-  addDeco(regionLeft + m.insetX + 8 + 7, pillY, 14, 14, "cgw-pin");
+  addDeco(regionLeft + m.insetX + 8 + 7, pillY, 14, 14, "cgw-pin", { animKey: `ingress-pin|${overviewCardKey("region", tierName, accountId, "global")}` });
 
   const leads: IngressLead[] = [];
   const exits: IngressRegionExit[] = [];

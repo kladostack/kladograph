@@ -21,7 +21,7 @@ import {
 import { buildAccountList, buildAccountSearchList, hasResources, splitElements, toElements } from "./providers/aws/graphModel";
 import { applyFont, DEFAULT_FONT as DEFAULT_FONT_ID, fontStack, initialFont, loadFont, type FontId } from "./font";
 import { applyTheme, initialTheme, type Theme } from "./theme";
-import { applyDetailAlpha, initialDetailAlpha } from "./detailWindow";
+import { applyDetailAlpha, initialDetailAlpha, initialManualOpen, saveManualOpen } from "./detailWindow";
 import type { CollectorStatus, FilterCategory, Graph } from "./types";
 import { DEFAULT_PROVIDER, PROVIDERS, type ProviderId } from "./providers";
 import { closeSettings, isSettingsRoute, openSettings, useHashRoute } from "./router";
@@ -223,6 +223,10 @@ export default function App() {
   );
   // While the manual is expanded, Escape and Alt are its own.
   const [manualCenter, setManualCenter] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(initialManualOpen);
+  const legendButtonRef = useRef<HTMLButtonElement>(null);
+  const toggleLegend = useCallback(() => setLegendOpen((v) => !v), []);
+  useEffect(() => saveManualOpen(legendOpen), [legendOpen]);
   // The ingress object whose IngressMapModal is open.
   const [ingressMap, setIngressMap] = useState<IngressMapTarget | null>(null);
   const closeIngressMap = useCallback(() => setIngressMap(null), []);
@@ -765,6 +769,7 @@ export default function App() {
           onFilterSelectionChange={changeFilterSelection}
           filterSummary={filterSummary}
           onManageFilters={() => openSettings("settings/categories")}
+          legend={isDynamic ? { open: legendOpen, onToggle: toggleLegend, buttonRef: legendButtonRef } : undefined}
           onOpenDocs={() => setDocsOpen(true)}
           onOpenShortcuts={() => setShortcutsOpen(true)}
           onOpenSettings={() => openSettings("settings/general")}
@@ -818,8 +823,8 @@ export default function App() {
             pinned={topologyMode === "static"}
           />
         )}
-        {isDynamic && (
-          <MapManual sections={manualSections} paused={inSettings} raised={!!ingressMap} onCenterChange={setManualCenter} />
+        {isDynamic && legendOpen && (
+          <MapManual sections={manualSections} onClose={toggleLegend} buttonRef={legendButtonRef} paused={inSettings} raised={!!ingressMap} onCenterChange={setManualCenter} />
         )}
         {phase && (
           <EmptyMap
