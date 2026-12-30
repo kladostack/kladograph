@@ -26,19 +26,18 @@ With no account open, the canvas is a stack of tiers on one column.
 An empty tier is left out. There is no box around a tier. Each tier is a
 title, then account cards. A dark rule, `#1e293b` and 4px tall, is drawn only
 when another tier follows. The bottom tier has no rule under it, and a board
-with one tier has no rule.
+with one tier has no rule. A board with a [DX table](#dx-table) has no rules
+either, because the tier lines that run on to that table divide the tiers.
 
 | Tier | Contents | Title |
 |---|---|---|
 | 1 | Customer gateways, grouped by account then region | `Customer Gateways` |
 | 2 | VPN gateways, grouped the same way | `VPN Gateways` |
-| 3 | Direct Connect gateways, grouped the same way | `Direct Connect Gateways` |
-| 4 | Direct Connect circuits, grouped the same way | `Direct Connects` |
-| 5 | Account-owned transit gateways, grouped the same way | `Master Transit Gateways` |
-| 6 | Shared transit gateways, grouped the same way | `Shared Transit Gateways` |
-| 7 | Accounts with VPCs and no transit gateway, one region card per region of their VPCs | `No Transit Gateway (VPCs Only)` |
+| 3 | Account-owned transit gateways, grouped the same way | `Master Transit Gateways` |
+| 4 | Shared transit gateways, grouped the same way | `Shared Transit Gateways` |
+| 5 | Accounts with VPCs and no transit gateway, one region card per region of their VPCs | `No Transit Gateway (VPCs Only)` |
 
-Tier 7 is drawn only while some account has VPCs and no transit gateway,
+Tier 5 is drawn only while some account has VPCs and no transit gateway,
 owned or shared. Its cards hold region cards and no objects. Each region card
 is built around one region port, an invisible row that only marks where the
 region's links end. A VPN gateway attached to one of the account's VPCs, and
@@ -48,7 +47,7 @@ does. A VPC counts once it has a subnet, so the far side of a peering to an
 account that was never scanned makes no card. The hover card counts the VPCs
 instead of objects.
 
-A custom filter narrows tiers 6 and 7 only. Accounts it leaves out have no
+A custom filter narrows tiers 4 and 5 only. Accounts it leaves out have no
 card in the shared tier or the VPCs-only tier. Every other tier, the Master
 Transit Gateways tier included, the ingress table, the ddos-protection
 table, and the detailed view are unchanged. The objects stay in the graph, so
@@ -181,6 +180,54 @@ The object also carries the Shield icon at its top centre. Every tier title on
 the overview, in the core table and the ingress table, starts with that tier's
 icon. An empty tier's icon is muted with its title. An icon that is not
 installed is left out, and the title starts at the edge.
+
+### DX table
+
+Direct Connect has a table of its own at the canvas's right edge. It is planned
+by `planOverviewDx` in `providers/aws/dxTable.ts`, from the objects and links
+that `providers/aws/directConnect.ts` builds. With no Direct Connect data there
+is no table, no space for one, and the board is laid out without it.
+
+| Column, left to right | Contents |
+|---|---|
+| `DXGWs` | Direct Connect gateways. Left out when there are none |
+| `DXs` | One object per account and location, with a `×N` badge when it stands for more than one circuit |
+| Customer Networks | One thin upright rectangle with its text running upwards |
+
+- **Cards.** Each column groups its objects in account cards. The cards are
+  always open, so they have no toggle, no region cards, and no launch tab.
+- **Virtual interfaces.** They are never drawn. The detail window lists them.
+- **Level.** The verticals start on the line of the first core tier, which is
+  its last row's line. The titles stand just above that level, clear of the
+  detail window's bar, and every card is below it.
+- **Height.** The DX cards are centred between that level and the end of the
+  lowest core tier that has a line to the table. A long list grows downwards.
+  The verticals are all the same length. The Direct Connect gateway cards start
+  level with the first DX card.
+- **Core lines.** The last row line of every core tier runs on to the table's
+  first vertical. The `No Transit Gateway (VPCs Only)` tier has none. An object
+  on an upper row of its tier reaches that line by the connection backbone.
+- **Direct paths.** A path with no Direct Connect gateway passes level with its
+  DX, or just under the gateway cards when they are in the way.
+- **One DX.** A single DX is in line with Customer Networks.
+- **Width.** Spare width falls between the core table and the DX table. The
+  right edge is kept while cards open and close.
+
+A gateway known by its id alone is named by that id, in a card called
+`Account not known`. A circuit whose account is not collected is known only from
+the virtual interface on it. It is a muted, dashed DX named by its connection
+id, in a card called `Account not collected`. The map makes it, and it is never
+stored.
+
+Customer Networks shows how many ranges are known, and `x of y` while a path is
+lit. With no known range there is no number. The ranges come from these places:
+
+| Path | Ranges |
+|---|---|
+| Direct Connect gateway to a transit gateway | The transit gateway's routes to that Direct Connect gateway |
+| Any path to a VPN gateway | The subnet routes to that VPN gateway. When it also has a VPN, a range is marked as one that may come through the VPN, and the VPN's own static routes are left out |
+| Public virtual interface | Its advertised prefixes |
+| VPN that runs over Direct Connect | The routes to that VPN, and its static routes |
 
 ### Relation routes
 
@@ -394,8 +441,7 @@ Which tier gets which header is a rule table, `GlobalViewCardHeadRule`, in
 |---|---|---|---|---|
 | CustomerGateway | yes | no | yes | double chevron |
 | VpnGateway | yes | no | yes | double chevron |
-| DirectConnectGateway | yes | no | yes | double chevron |
-| DirectConnect | yes | no | yes | double chevron |
+| DirectConnectGateway, DirectConnect, CustomerNetworks | no | no | no | none |
 | MasterTGW | yes | yes | yes | double chevron |
 | SharedTGW | yes | yes | yes | double chevron |
 | VpcOnly | yes | yes | yes | double chevron |
@@ -608,13 +654,15 @@ below is downstream.
 
 1. Customer gateways
 2. VPN gateways
-3. Direct Connect gateways
-4. Direct Connect circuits
-5. Account-owned transit gateways
-6. Shared transit gateways
+3. Account-owned transit gateways
+4. Shared transit gateways
+
+The DX table is upstream of the VPN gateways and the account-owned transit
+gateways. Its own order is Customer Networks, then DXs, then Direct Connect
+gateways.
 
 A click or hover on one object uses the board links already on the graph. They
-are ownership, the attachment from a VPN or Direct Connect gateway, and the
+are ownership, the attachment from a VPN gateway, and the
 attachment from a customer gateway. An account-owned transit gateway, and the
 tiers above it, walk those links in both directions. The walk does not follow
 a peering between transit gateways. An object on the same tier is not part of
@@ -632,10 +680,13 @@ the path.
   gateways. Other account-owned transit gateways stay out. Hover leaves the
   left side unchanged. A click draws the load balancers and API gateways of
   that account and region, and every CloudFront distribution of that account.
-- A customer gateway, VPN gateway, Direct Connect gateway, or Direct Connect
-  highlights the chain through the account-owned transit gateway and on to its
+- An object of the DX table highlights every Direct Connect path through it, to
+  Customer Networks on one side and to the gateways and their shared copies on
+  the other. A core object also highlights the Direct Connect paths of the
+  gateways it reaches.
+- A customer gateway or VPN gateway highlights the chain through the account-owned transit gateway and on to its
   shared copies. It also highlights the customer gateways linked directly
-  above a VPN or Direct Connect object. Hover leaves the left side unchanged.
+  above a VPN gateway. Hover leaves the left side unchanged.
 
 That path is the same for hover and for a click on the object. A click on a
 region card, or on the account card outside its regions, stays the
@@ -773,6 +824,37 @@ lights nothing and clears the selection. A VPC also has a toggle, but opening
 it selects it, so it takes its colour and its route lits while it opens.
 Closing either one clears the selection. A double click selects, like a single
 click. Route lits and traffic are described below.
+
+### DX container
+
+An account whose gateways reach Direct Connect, or that owns a DX or a Direct
+Connect gateway, has one upright container at the page's right edge. It is
+planned by `planDetailDx`. A page without either has no container, and is laid
+out exactly as without Direct Connect.
+
+- **Contents.** It shows what the page's gateways reach. It also shows the
+  account's own DXs and Direct Connect gateways, with nothing attached too.
+- **Reserved column.** The container's column is kept from the top of the page
+  to the bottom. The core objects, the VPC tier, and an open VPC stay out of
+  it. The backbone stays in the middle of the page.
+- **Border.** It is dashed, with rounded corners. The left side is three solid
+  lines of the same length between the corners, and they are also wiring.
+- **Core lines.** Three lines run from the backbone to that left side, level
+  with the lowest transit gateway tier. With no transit gateway, the lowest
+  core tier is used.
+- **Down the page.** The DXs and Customer Networks are centred on those lines by
+  their labels. The Direct Connect gateways start level with the first DX. The
+  top border is never above the line where the background changes under the
+  first tier. A long list grows downwards instead.
+- **Inside lines.** Lines meet an object at the ends of its label. With Direct
+  Connect gateways, one line runs above the first objects, and a path that uses
+  no Direct Connect gateway takes it. Without them, the left side is the DXs'
+  own line.
+- **Rectangles.** Objects are sorted by account, then region, then name, so the
+  account and region rectangles of [the core table](#core-table) fit around
+  them. A Direct Connect gateway is global and has no region rectangle.
+
+An open detail window covers the DXs and Customer Networks.
 
 ### Routing tier
 

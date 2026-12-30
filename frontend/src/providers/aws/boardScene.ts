@@ -1,9 +1,12 @@
 import type { Core, NodeCollection, NodeSingular } from "cytoscape";
 
+import { DX_TABLE_LABELS } from "./directConnect";
 import { INGRESS_LABELS } from "./overviewWalk";
 import { SECURITY_SLOT_CLASS, type SecurityFocus, type SecurityKind } from "./securityObjects";
 
 export const INGRESS_ROW_SEL = INGRESS_LABELS.map((label) => `.${label}`).join(", ");
+
+export const DX_ROW_SEL = DX_TABLE_LABELS.map((label) => `.${label}`).join(", ");
 
 export function isIngressRow(n: NodeSingular): boolean {
   return INGRESS_LABELS.some((label) => n.hasClass(label));
@@ -130,6 +133,11 @@ export class BoardScene {
   readonly rowGroup = new Map<string, string>();
   // Account view: the route-table flows that are lit, by edge id.
   private flows: ReadonlySet<string> = new Set();
+  // The ranges behind each shown Direct Connect link, by its lit key.
+  dxNetworks: { key: string; cidrs: string[] }[] = [];
+  // Overview: what is lit now, link keys included. The account view has its
+  // route focus.
+  private boardLit: ReadonlySet<string> | null = null;
   private groupHover: ReadonlySet<string> | null = null;
   private groupSelect: ReadonlySet<string> | null = null;
   // Account view: the route lits that are on (the hovered object's path,
@@ -161,7 +169,7 @@ export class BoardScene {
     if (!this.rows || this.rowsCy !== cy) {
       this.rowsCy = cy;
       const all = cy.nodes(
-        `.TransitGateway, .VpcPort, .CustomerGateway, .VpnGateway, .DirectConnectGateway, .DirectConnect, ${INGRESS_ROW_SEL}`,
+        `.TransitGateway, .VpcPort, .CustomerGateway, .VpnGateway, ${DX_ROW_SEL}, ${INGRESS_ROW_SEL}`,
       );
       this.rows = {
         all,
@@ -242,6 +250,29 @@ export class BoardScene {
 
   routeFocus(): ReadonlySet<string> | null {
     return this.routeHover ?? this.routeSelect;
+  }
+
+  setBoardLit(ids: ReadonlySet<string> | null): void {
+    if (sameSet(this.boardLit, ids)) return;
+    this.boardLit = ids;
+    this.touch();
+  }
+
+  // The lit keys the DX table's paths are drawn from, in either view.
+  dxFocus(): ReadonlySet<string> | null {
+    return this.accountFrame ? this.routeFocus() : this.boardLit;
+  }
+
+  // Customer Networks' number: every range on the page, or how many of them
+  // the lit path reaches. Empty when none of them is known.
+  networksCount(): { text: string; lit: boolean } {
+    const total = new Set(this.dxNetworks.flatMap((n) => n.cidrs)).size;
+    const focus = this.dxFocus();
+    const lit = !!focus && [...focus].some((k) => k.startsWith("dxlink|"));
+    if (total === 0) return { text: "", lit };
+    if (!lit) return { text: String(total), lit };
+    const on = new Set(this.dxNetworks.filter((n) => focus!.has(n.key)).flatMap((n) => n.cidrs)).size;
+    return { text: on === 0 ? "" : `${on} of ${total}`, lit };
   }
 
   setFlows(ids: ReadonlySet<string>): void {

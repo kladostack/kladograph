@@ -13,6 +13,8 @@ export type TierId =
   | "VpnGateway"
   | "DirectConnectGateway"
   | "DirectConnect"
+  // What is behind the circuits: one object, right of the DXs.
+  | "CustomerNetworks"
   | "MasterTGW"
   | "SharedTGW"
   // An account with VPCs and no transit gateway: region cards, no objects.
@@ -25,22 +27,28 @@ export type TierId =
   | "Shield";
 
 export const INGRESS_TIERS: readonly TierId[] = ["LoadBalancer", "ApiGateway", "WafRegional", "CloudFront", "WafGlobal", "Shield"];
-const CORE_GATEWAYS: TierId[] = ["CustomerGateway", "VpnGateway", "DirectConnectGateway"];
+const CORE_GATEWAYS: TierId[] = ["CustomerGateway", "VpnGateway"];
+// The DX table, in the order a path climbs it from a VPN gateway or a transit
+// gateway. A DirectConnect meets one directly when no gateway is between.
+export const DX_TIERS: readonly TierId[] = ["DirectConnectGateway", "DirectConnect", "CustomerNetworks"];
+const DX_ENDS: TierId[] = ["DirectConnectGateway", "DirectConnect"];
 
 // ---------------------------------------------------------------------------
 // 1. Tier flow: where each tier connects. A walk only steps from tier X to a
 //    tier listed here for X. Core tiers meet over board links; ingress tiers
-//    meet the transit gateways of their own account and region.
+//    meet the transit gateways of their own account and region. The DX table
+//    meets the core over its own links, and `toDirectConnect` walks them.
 // ---------------------------------------------------------------------------
 
 export type TierFlow = { upstreams: TierId[]; downstreams: TierId[]; siblings: TierId[] };
 
 export const GlobalViewTierFlow: Record<TierId, TierFlow> = {
   CustomerGateway: { upstreams: [], downstreams: ["VpnGateway", "MasterTGW"], siblings: [] },
-  VpnGateway: { upstreams: ["CustomerGateway"], downstreams: ["MasterTGW", "VpcOnly"], siblings: [] },
-  DirectConnectGateway: { upstreams: ["DirectConnect"], downstreams: ["MasterTGW"], siblings: [] },
-  DirectConnect: { upstreams: [], downstreams: ["DirectConnectGateway"], siblings: [] },
-  MasterTGW: { upstreams: [...CORE_GATEWAYS, ...INGRESS_TIERS], downstreams: ["SharedTGW"], siblings: ["MasterTGW"] },
+  VpnGateway: { upstreams: ["CustomerGateway", ...DX_ENDS], downstreams: ["MasterTGW", "VpcOnly"], siblings: [] },
+  DirectConnectGateway: { upstreams: ["DirectConnect"], downstreams: ["VpnGateway", "MasterTGW"], siblings: [] },
+  DirectConnect: { upstreams: ["CustomerNetworks"], downstreams: ["DirectConnectGateway", "VpnGateway", "MasterTGW"], siblings: [] },
+  CustomerNetworks: { upstreams: [], downstreams: ["DirectConnect"], siblings: [] },
+  MasterTGW: { upstreams: [...CORE_GATEWAYS, ...DX_ENDS, ...INGRESS_TIERS], downstreams: ["SharedTGW"], siblings: ["MasterTGW"] },
   SharedTGW: { upstreams: ["MasterTGW", ...INGRESS_TIERS], downstreams: [], siblings: [] },
   VpcOnly: { upstreams: ["VpnGateway", ...INGRESS_TIERS], downstreams: [], siblings: [] },
   LoadBalancer: { upstreams: [], downstreams: ["MasterTGW", "SharedTGW", "VpcOnly"], siblings: ["ApiGateway", "WafRegional", "Shield"] },
@@ -77,6 +85,7 @@ export const GlobalViewCardLitRule: {
     VpnGateway: { collapsed: HOVER_ONLY, open: OFF },
     DirectConnectGateway: { collapsed: HOVER_ONLY, open: OFF },
     DirectConnect: { collapsed: HOVER_ONLY, open: OFF },
+    CustomerNetworks: { collapsed: HOVER_ONLY, open: OFF },
     MasterTGW: { collapsed: HOVER_ONLY, open: HOVER_ONLY },
     SharedTGW: { collapsed: HOVER_ONLY, open: OFF },
     VpcOnly: { collapsed: HOVER_ONLY, open: OFF },
@@ -92,6 +101,7 @@ export const GlobalViewCardLitRule: {
     VpnGateway: ON,
     DirectConnectGateway: ON,
     DirectConnect: ON,
+    CustomerNetworks: ON,
     MasterTGW: ON,
     SharedTGW: ON,
     VpcOnly: ON,
@@ -107,6 +117,7 @@ export const GlobalViewCardLitRule: {
     VpnGateway: ON,
     DirectConnectGateway: ON,
     DirectConnect: ON,
+    CustomerNetworks: ON,
     MasterTGW: ON,
     SharedTGW: ON,
     VpcOnly: ON,
@@ -131,6 +142,7 @@ export type RouteLit = {
   direct: boolean; // upstream and downstream stop one step from the start
   throughPath: boolean; // every reached object also walks both ways: the whole path
   thenUpstreams: boolean; // objects reached downstream then walk upstream
+  toDirectConnect: boolean; // the start's own Direct Connect paths, end to end
   toSiblings: boolean; // the start objects' relation routes (and protection rings)
   toIngressCards: boolean; // routes end at each revealed ingress account card's edge
   fromCard: boolean; // the route starts at the card itself, which is lit; ingress cards only
@@ -145,6 +157,7 @@ export const NO_LIT: RouteLit = {
   direct: false,
   throughPath: false,
   thenUpstreams: false,
+  toDirectConnect: false,
   toSiblings: false,
   toIngressCards: false,
   fromCard: false,
@@ -155,15 +168,17 @@ const same = (r: RouteLit): EventRoutes => ({ onHover: r, onClick: r });
 const NO_ROUTES = same(NO_LIT);
 
 // Shared shapes, named for what they light.
-const WHOLE_PATH = lit({ toUpstreams: true, toDownstreams: true, throughPath: true, toSiblings: true });
-const UPSTREAM = lit({ toUpstreams: true, toSiblings: true });
+const WHOLE_PATH = lit({ toDirectConnect: true, toUpstreams: true, toDownstreams: true, throughPath: true, toSiblings: true });
+const UPSTREAM = lit({ toDirectConnect: true, toUpstreams: true, toSiblings: true });
+// An object of the DX table: every path through it, to both ends.
+const DX_PATH = lit({ toDirectConnect: true });
 // An ingress object: its direct downstreams (the revealing tier's transit
 // gateways of its account and region) and its relations.
 const INGRESS_OBJECT = lit({ toUpstreams: true, toDownstreams: true, direct: true, toSiblings: true });
 // An ingress region card: only the card and its route to the same transit
 // gateways. The objects inside stay unlit.
 const INGRESS_REGION = { ...NO_LIT, toDownstreams: true, direct: true, fromCard: true };
-const CARD_WHOLE_PATH = lit({ toUpstreams: true, toDownstreams: true, throughPath: true, exclude: [...INGRESS_TIERS] });
+const CARD_WHOLE_PATH = lit({ toDirectConnect: true, toUpstreams: true, toDownstreams: true, throughPath: true, exclude: [...INGRESS_TIERS] });
 
 export const GlobalViewRouteLitRule: {
   TierAccountRule: Record<TierId, { collapsed: EventRoutes; open: EventRoutes }>;
@@ -173,18 +188,19 @@ export const GlobalViewRouteLitRule: {
   TierAccountRule: {
     CustomerGateway: { collapsed: same(CARD_WHOLE_PATH), open: NO_ROUTES },
     VpnGateway: { collapsed: same(CARD_WHOLE_PATH), open: NO_ROUTES },
-    DirectConnectGateway: { collapsed: same(CARD_WHOLE_PATH), open: NO_ROUTES },
-    DirectConnect: { collapsed: same(CARD_WHOLE_PATH), open: NO_ROUTES },
+    DirectConnectGateway: { collapsed: NO_ROUTES, open: NO_ROUTES },
+    DirectConnect: { collapsed: NO_ROUTES, open: NO_ROUTES },
+    CustomerNetworks: { collapsed: NO_ROUTES, open: NO_ROUTES },
     MasterTGW: {
       collapsed: same({ ...CARD_WHOLE_PATH, toSiblings: true, toIngressCards: true }),
       open: same({ ...NO_LIT, toSiblings: true }), // the body lights its peerings only
     },
     SharedTGW: {
-      collapsed: same(lit({ toUpstreams: true, toIngressCards: true, exclude: [...INGRESS_TIERS] })),
+      collapsed: same(lit({ toDirectConnect: true, toUpstreams: true, toIngressCards: true, exclude: [...INGRESS_TIERS] })),
       open: NO_ROUTES,
     },
     VpcOnly: {
-      collapsed: same(lit({ toUpstreams: true, toIngressCards: true, exclude: [...INGRESS_TIERS] })),
+      collapsed: same(lit({ toDirectConnect: true, toUpstreams: true, toIngressCards: true, exclude: [...INGRESS_TIERS] })),
       open: NO_ROUTES,
     },
     LoadBalancer: { collapsed: NO_ROUTES, open: NO_ROUTES },
@@ -197,8 +213,9 @@ export const GlobalViewRouteLitRule: {
   TierAccountRegionRule: {
     CustomerGateway: same({ ...WHOLE_PATH, toSiblings: false }),
     VpnGateway: same({ ...WHOLE_PATH, toSiblings: false }),
-    DirectConnectGateway: same({ ...WHOLE_PATH, toSiblings: false }),
-    DirectConnect: same({ ...WHOLE_PATH, toSiblings: false }),
+    DirectConnectGateway: same(DX_PATH),
+    DirectConnect: same(DX_PATH),
+    CustomerNetworks: same(DX_PATH),
     MasterTGW: same(WHOLE_PATH),
     SharedTGW: same({ ...UPSTREAM, toSiblings: false }),
     VpcOnly: same({ ...UPSTREAM, toSiblings: false }),
@@ -212,8 +229,9 @@ export const GlobalViewRouteLitRule: {
   TierAccountRegionObjectRule: {
     CustomerGateway: same(WHOLE_PATH),
     VpnGateway: same(WHOLE_PATH),
-    DirectConnectGateway: same(WHOLE_PATH),
-    DirectConnect: same(WHOLE_PATH),
+    DirectConnectGateway: same(DX_PATH),
+    DirectConnect: same(DX_PATH),
+    CustomerNetworks: same(DX_PATH),
     MasterTGW: same(WHOLE_PATH),
     SharedTGW: same(UPSTREAM),
     VpcOnly: same(UPSTREAM),
@@ -256,6 +274,7 @@ export const GlobalViewRevealRule: {
     VpnGateway: { collapsed: reveal("clear", "keep"), open: OPEN_BODY },
     DirectConnectGateway: { collapsed: reveal("clear", "keep"), open: OPEN_BODY },
     DirectConnect: { collapsed: reveal("clear", "keep"), open: OPEN_BODY },
+    CustomerNetworks: { collapsed: reveal("clear", "keep"), open: OPEN_BODY },
     MasterTGW: { collapsed: reveal("master", "keep"), open: OPEN_BODY },
     SharedTGW: { collapsed: reveal("shared", "keep"), open: OPEN_BODY },
     VpcOnly: { collapsed: reveal("shared", "keep"), open: OPEN_BODY },
@@ -271,6 +290,7 @@ export const GlobalViewRevealRule: {
     VpnGateway: reveal("clear", "keep"),
     DirectConnectGateway: reveal("clear", "keep"),
     DirectConnect: reveal("clear", "keep"),
+    CustomerNetworks: reveal("clear", "keep"),
     MasterTGW: reveal("master"),
     SharedTGW: reveal("shared"),
     VpcOnly: reveal("shared"),
@@ -286,6 +306,7 @@ export const GlobalViewRevealRule: {
     VpnGateway: reveal("clear"),
     DirectConnectGateway: reveal("clear"),
     DirectConnect: reveal("clear"),
+    CustomerNetworks: reveal("clear"),
     MasterTGW: reveal("master"),
     SharedTGW: reveal("shared"),
     VpcOnly: reveal("shared"),
@@ -320,6 +341,7 @@ export const GlobalViewCardColorRule: {
     VpnGateway: colorBoth,
     DirectConnectGateway: colorBoth,
     DirectConnect: colorBoth,
+    CustomerNetworks: colorBoth,
     MasterTGW: colorBoth,
     SharedTGW: colorBoth,
     VpcOnly: colorBoth,
@@ -335,6 +357,7 @@ export const GlobalViewCardColorRule: {
     VpnGateway: COLOR_ON,
     DirectConnectGateway: COLOR_ON,
     DirectConnect: COLOR_ON,
+    CustomerNetworks: COLOR_ON,
     MasterTGW: COLOR_ON,
     SharedTGW: COLOR_ON,
     VpcOnly: COLOR_ON,
@@ -375,6 +398,7 @@ export const GlobalViewProtectedRouteRule: {
     VpnGateway: protectNone,
     DirectConnectGateway: protectNone,
     DirectConnect: protectNone,
+    CustomerNetworks: protectNone,
     MasterTGW: protectNone,
     SharedTGW: protectNone,
     VpcOnly: protectNone,
@@ -390,6 +414,7 @@ export const GlobalViewProtectedRouteRule: {
     VpnGateway: PROTECT_OFF,
     DirectConnectGateway: PROTECT_OFF,
     DirectConnect: PROTECT_OFF,
+    CustomerNetworks: PROTECT_OFF,
     MasterTGW: PROTECT_OFF,
     SharedTGW: PROTECT_OFF,
     VpcOnly: PROTECT_OFF,
@@ -405,6 +430,7 @@ export const GlobalViewProtectedRouteRule: {
     VpnGateway: PROTECT_OFF,
     DirectConnectGateway: PROTECT_OFF,
     DirectConnect: PROTECT_OFF,
+    CustomerNetworks: PROTECT_OFF,
     MasterTGW: PROTECT_OFF,
     SharedTGW: PROTECT_OFF,
     VpcOnly: PROTECT_OFF,
@@ -436,6 +462,10 @@ export const GlobalViewRelationRule = {
 // The board tier of accounts with VPCs and no transit gateway.
 export const VPC_ONLY_TIER_TITLE = "No Transit Gateway (VPCs Only)";
 
+// The DX table's column titles, in both views.
+export const DXGW_TITLE = "DXGWs";
+export const DX_TITLE = "DXs";
+
 // Which tiers an ingress object steps down to, by the tier that revealed the
 // table. The VPCs-only tier reveals the way the shared tier does.
 export const RevealTargetTiers: Record<"master" | "shared", TierId[]> = {
@@ -447,8 +477,8 @@ export const RevealTargetTiers: Record<"master" | "shared", TierId[]> = {
 export const TIER_BY_TITLE: Record<string, TierId> = {
   "Customer Gateways": "CustomerGateway",
   "VPN Gateways": "VpnGateway",
-  "Direct Connect Gateways": "DirectConnectGateway",
-  "Direct Connects": "DirectConnect",
+  [DXGW_TITLE]: "DirectConnectGateway",
+  [DX_TITLE]: "DirectConnect",
   "Master Transit Gateways": "MasterTGW",
   "Shared Transit Gateways": "SharedTGW",
   [VPC_ONLY_TIER_TITLE]: "VpcOnly",
@@ -468,6 +498,7 @@ export function tierOfRow(label: string, tgwMode?: string, region?: string): Tie
     case "VpnGateway":
     case "DirectConnectGateway":
     case "DirectConnect":
+    case "CustomerNetworks":
     case "LoadBalancer":
     case "ApiGateway":
     case "CloudFront":
@@ -546,6 +577,7 @@ export type DetailTierId =
   | "VpnGateway"
   | "DirectConnectGateway"
   | "DirectConnect"
+  | "CustomerNetworks"
   | "MasterTGW"
   | "SharedTGW"
   | "TgwRouteTable"
@@ -565,15 +597,17 @@ export type DetailTierId =
 
 export type DetailTierFlow = { upstreams: DetailTierId[]; downstreams: DetailTierId[]; siblings: DetailTierId[] };
 
-const DETAIL_GATEWAYS: DetailTierId[] = ["CustomerGateway", "VpnGateway", "DirectConnectGateway"];
+const DETAIL_GATEWAYS: DetailTierId[] = ["CustomerGateway", "VpnGateway", "DirectConnectGateway", "DirectConnect"];
 
 export const DetailViewTierFlow: Record<DetailTierId, DetailTierFlow> = {
   CustomerGateway: { upstreams: [], downstreams: ["VpnGateway", "MasterTGW"], siblings: [] },
-  DirectConnect: { upstreams: [], downstreams: ["DirectConnectGateway"], siblings: [] },
+  // The DX table: `toDirectConnect` walks it over its own links.
+  CustomerNetworks: { upstreams: [], downstreams: ["DirectConnect"], siblings: [] },
+  DirectConnect: { upstreams: ["CustomerNetworks"], downstreams: ["DirectConnectGateway", "VpnGateway", "MasterTGW"], siblings: [] },
   // A VPN gateway also meets its VPC directly in an account with no transit
   // gateway, and the subnets whose route tables propagate it route to it.
-  VpnGateway: { upstreams: ["CustomerGateway"], downstreams: ["MasterTGW", "Vpc", "Subnet"], siblings: [] },
-  DirectConnectGateway: { upstreams: ["DirectConnect"], downstreams: ["MasterTGW"], siblings: [] },
+  VpnGateway: { upstreams: ["CustomerGateway", "DirectConnectGateway", "DirectConnect"], downstreams: ["MasterTGW", "Vpc", "Subnet"], siblings: [] },
+  DirectConnectGateway: { upstreams: ["DirectConnect"], downstreams: ["VpnGateway", "MasterTGW"], siblings: [] },
   // Siblings: transit gateway peering, one hop.
   MasterTGW: { upstreams: DETAIL_GATEWAYS, downstreams: ["SharedTGW", "TgwRouteTable"], siblings: ["MasterTGW"] },
   SharedTGW: { upstreams: ["MasterTGW"], downstreams: ["TgwRouteTable"], siblings: [] },
@@ -681,16 +715,19 @@ export type DetailRouteLit = {
   // A VPC, subnet or transit gateway lights its ingress objects (one hop,
   // DetailViewIngressLitRule), then their protectors (one more hop).
   toIngress: boolean;
+  // The Direct Connect paths of the start, or of the transit gateways and VPN
+  // gateways its own path reaches.
+  toDirectConnect: boolean;
 };
 
-const DETAIL_FULL: DetailRouteLit = { toUpstreams: true, toDownstreams: true, toSiblings: true, withContents: true, toIngress: true };
+const DETAIL_FULL: DetailRouteLit = { toDirectConnect: true, toUpstreams: true, toDownstreams: true, toSiblings: true, withContents: true, toIngress: true };
 // An open VPC lights what is upstream of it (its route tables, transit
 // gateways and their gateways) and its peers. Never its subnets, NAT or IGW.
-const DETAIL_UP: DetailRouteLit = { toUpstreams: true, toDownstreams: false, toSiblings: true, withContents: false, toIngress: true };
+const DETAIL_UP: DetailRouteLit = { toDirectConnect: true, toUpstreams: true, toDownstreams: false, toSiblings: true, withContents: false, toIngress: true };
 // A click on a collapsed VPC: its ingress objects and its peers.
-const DETAIL_INGRESS_ONLY: DetailRouteLit = { toUpstreams: false, toDownstreams: false, toSiblings: true, withContents: false, toIngress: true };
+const DETAIL_INGRESS_ONLY: DetailRouteLit = { toDirectConnect: false, toUpstreams: false, toDownstreams: false, toSiblings: true, withContents: false, toIngress: true };
 // Another account's VPC: its peerings, nothing else.
-const DETAIL_PEERS_ONLY: DetailRouteLit = { toUpstreams: false, toDownstreams: false, toSiblings: true, withContents: false, toIngress: false };
+const DETAIL_PEERS_ONLY: DetailRouteLit = { toDirectConnect: false, toUpstreams: false, toDownstreams: false, toSiblings: true, withContents: false, toIngress: false };
 
 // What a transit gateway or a VPC lights depends on whether it is open. A
 // collapsed transit gateway lights its path on hover and click (its

@@ -110,6 +110,8 @@ export class SecurityObjects {
       this.turnFrom = performance.now();
       this.growth = { sg: resting(), acl: resting() };
     }
+    // Empty, it is left out: it would cost a full-screen layer on every frame.
+    this.canvas.hidden = !focus;
     if (!focus) return;
     const busy = this.paint(this.ctx, this.cy.zoom(), this.cy.pan(), dpr, performance.now());
     this.painted = true;

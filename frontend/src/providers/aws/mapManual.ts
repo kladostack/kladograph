@@ -36,7 +36,9 @@ export interface ManualSection {
 const OBJECTS: [label: string, name: string, text: string][] = [
   ["CustomerGateway", "Customer Gateway", "Your side of a VPN connection."],
   ["VpnGateway", "VPN Gateway", "The AWS end of a VPN connection, attached to a VPC."],
-  ["DirectConnectGateway", "Direct Connect Gateway", "Joins Direct Connect circuits to transit gateways."],
+  ["DirectConnectGateway", "Direct Connect Gateway (DXGW)", "Joins Direct Connect circuits to VPN Gateways and transit gateways."],
+  ["DirectConnect", "Direct Connect (DX)", "Your circuits in one location. A number says how many."],
+  ["CustomerNetworks", "Customer Networks", "Your own networks behind the circuits. The number counts the known ranges, and how many a lit path reaches."],
   ["TransitGateway", "Transit Gateway", "The account's backbone: VPCs and gateways attach to it."],
   ["TgwRouteTable", "Route Table", "A transit gateway route table: where attached traffic is sent."],
   ["Vpc", "VPC", "A virtual network. Its toggle opens its zones and subnets."],
@@ -65,6 +67,11 @@ export function awsMapManual(p: BoardPalette, { securityGroups = false, networkA
           text: "Detailed view: a lit VPC peering, or a route to a peer VPC, under one highlight however many peerings share the wire.",
           swatch: { color: p.lit, highlight: { color: p.peerHighlight, alpha: p.peerHighlightAlpha } },
         },
+        {
+          name: "Direct Connect",
+          text: "A lit path to your own networks, under its own highlight. A dashed line is worked out from addresses.",
+          swatch: { color: p.lit, highlight: { color: p.dxHighlight, alpha: p.peerHighlightAlpha } },
+        },
         { name: "Physical wiring", text: "Idle wiring: stubs, row and connection lines, and a via where two meet.", swatch: { color: p.wire, alpha: p.wireAlpha, weight: 2, via: true } },
         { name: "Connection backbone", text: "Detailed view: the three vertical lines down the middle (egress, route lit, ingress).", swatch: { color: p.wire, alpha: p.wireAlpha, weight: 2, lines: 3 } },
         { name: "Ingress backbone", text: "Detailed view: the one line beside the ingress column, joined to the VPC connection line.", swatch: { color: p.wire, alpha: p.wireAlpha, weight: 2 } },
@@ -75,6 +82,7 @@ export function awsMapManual(p: BoardPalette, { securityGroups = false, networkA
       rows: [
         { name: "Egress", text: "Shown on a click: traffic from a VPC or subnet up to its route table.", swatch: { color: p.flowEgress, arrow: true } },
         { name: "Ingress", text: "Shown on a click: traffic from a route table down to a VPC or subnet.", swatch: { color: p.flowIngress, arrow: true, reverse: true } },
+        { name: "Direct Connect", text: "A pulse on a lit path, from a gateway to your own networks.", swatch: { color: p.protectSheath } },
       ],
     },
     {

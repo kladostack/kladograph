@@ -37,6 +37,9 @@ const SPECIAL_KEYS = new Set([
   "subnets",
   "nodeId",
   "tags",
+  // Direct Connect: `note` is shown as a sentence under the header.
+  "note",
+  "uncollected",
 ]);
 
 // Plain lists. These are not the subnet/TGW `routes` highlight.
@@ -44,7 +47,16 @@ const LIST_FIELDS: { key: string; title: string }[] = [
   { key: "vpnRoutes", title: "VPN routes" },
   { key: "addresses", title: "Addresses" },
   { key: "outsideIpAddress", title: "Outside IP addresses" },
+  { key: "connections", title: "Connections" },
+  { key: "associations", title: "Associated gateways" },
+  { key: "cloudWan", title: "Cloud WAN core networks" },
+  { key: "directConnect", title: "Direct Connect" },
+  { key: "virtualInterfaces", title: "Virtual interfaces" },
+  { key: "customerNetworks", title: "Customer networks" },
 ];
+
+// One object for several resources: its id means nothing to a reader.
+const MADE_BY_MAP = new Set(["DirectConnect", "CustomerNetworks"]);
 
 // Already printed inside each `addresses` line.
 const ADDRESS_SCALARS = ["publicIp", "privateIp", "isPrimary"];
@@ -370,9 +382,10 @@ function PanelBody({ selection, networkAcl, securityGroupCount, onOpenSecurity }
           </span>
           {/* A Shield object is one per tier, so its id means nothing to a reader. */}
           <span className="info-id">
-            {node.label === "ShieldTier" ? `Shield Advanced, ${String(node.properties["tier"])}` : node.id}
+            {node.label === "ShieldTier" ? `Shield Advanced, ${String(node.properties["tier"])}` : MADE_BY_MAP.has(node.label) ? String(name) : node.id}
           </span>
         </div>
+        {fieldText(node.properties["note"]) && <p className="info-section">{fieldText(node.properties["note"])}</p>}
         {selection.account && <AccountSection account={selection.account} />}
         <LoadBalancerSection node={node} />
         <ApiGatewaySection node={node} />

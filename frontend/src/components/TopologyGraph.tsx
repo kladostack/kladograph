@@ -12,6 +12,7 @@ import { IsolateGlyph, ReturnGlyph } from "./glyphs";
 import CytoscapeComponent from "react-cytoscapejs";
 import { FitGlyph } from "./FitGlyph";
 import { attachCanvasWheel } from "./canvasWheel";
+import { attachPointerRest } from "./pointerRest";
 import { attachCanvasScroll, type CanvasScroll } from "./canvasScroll";
 import type {
   Core,
@@ -48,6 +49,7 @@ import {
   type RevealedTier,
 } from "../providers/aws/overviewWalk";
 import { FLOW_CLASS, ROUTE_LIT_CLASS } from "../providers/aws/accountBoard";
+import { DX_LINK, DX_TABLE_LABELS, dxOfPage, NETWORKS_LABEL } from "../providers/aws/directConnect";
 import { buildDetailLitGraph, detailFlowsOf, detailLitOf, type DetailLitGraph } from "../providers/aws/detailLit";
 import { ingressMapElements, readIngressNodes, readIngressRows, type IngressMapSource } from "../providers/aws/ingressMap";
 import {
@@ -88,7 +90,7 @@ import { BoardLayer, CARD_TWEEN_MS, TWEEN_MS, type FocusBox, type Ghost, type No
 import { nodeLook } from "../providers/aws/nodeLook";
 import { boardPalette, type BoardPalette, type RouteColors } from "../providers/aws/boardPalette";
 import type { Theme } from "../theme";
-import { BoardScene, INGRESS_ROW_SEL, isIngressRow, pickTightest, type SceneItem } from "../providers/aws/boardScene";
+import { BoardScene, DX_ROW_SEL, INGRESS_ROW_SEL, isIngressRow, pickTightest, type SceneItem } from "../providers/aws/boardScene";
 import {
   NO_CORE_CARDS,
   closeCard,
@@ -192,8 +194,8 @@ const SEARCH_MIN_CHARS = 2;
 // grid when they find something else, so one orphan takes every rack, bus and link on
 // the page with it.
 const TOP_LEVEL_SEL =
-  ".TransitGateway, .VpcPort, .Region, .VpnGateway, .CustomerGateway, .DirectConnectGateway," +
-  ` .DirectConnect, .VpnConnection, .TgwRouteTable, ${INGRESS_ROW_SEL}, .chip-deco, .${DETAIL_INGRESS_CLASS}, .peer-vpc`;
+  ".TransitGateway, .VpcPort, .Region, .VpnGateway, .CustomerGateway," +
+  ` ${DX_ROW_SEL}, .VpnConnection, .TgwRouteTable, ${INGRESS_ROW_SEL}, .chip-deco, .${DETAIL_INGRESS_CLASS}, .peer-vpc`;
 
 // Account view: the ingress column's objects, one per kind of the account's
 // ingress resources (detailIngress.ts). Rebuilt only when what they stand
@@ -338,6 +340,10 @@ function vpcOnlyAccount(cy: Core, accountId: string): boolean {
   return cy.nodes(".VpcPort").some((n) => accountIdOf(n as NodeSingular) === accountId);
 }
 
+function dxLinks(cy: Core): { source: string; target: string }[] {
+  return cy.edges(`.board-link[linkKind = "${DX_LINK}"]`).map((e) => ({ source: e.source().id(), target: e.target().id() }));
+}
+
 function isSharedTgw(n: NodeSingular): boolean {
   return n.hasClass("TransitGateway") && n.data("tgwMode") === "shared";
 }
@@ -352,12 +358,12 @@ function filteredTierRow(n: { label: string; tgwMode?: string }): boolean {
 // between passes -- the core card a row sits in, and which rows are on the left
 // side -- comes from the scene, so a walk never scans the whole graph.
 type SnapBase = { nodes: OverviewNode[]; links: OverviewLink[] };
-const TRAY_LABELS = new Set(["TransitGateway", "VpcPort", "CustomerGateway", "VpnGateway", "DirectConnectGateway", "DirectConnect"]);
+const TRAY_LABELS = new Set(["TransitGateway", "VpcPort", "CustomerGateway", "VpnGateway", ...DX_TABLE_LABELS]);
 
 function buildSnapBase(cy: Core): SnapBase {
   const nodes: OverviewNode[] = [];
   cy.nodes(
-    `.TransitGateway, .VpcPort, .CustomerGateway, .VpnGateway, .DirectConnectGateway, .DirectConnect, ${INGRESS_ROW_SEL}`,
+    `.TransitGateway, .VpcPort, .CustomerGateway, .VpnGateway, ${DX_ROW_SEL}, ${INGRESS_ROW_SEL}`,
   ).forEach((n) => {
     nodes.push({
       id: n.id(),
@@ -373,6 +379,7 @@ function buildSnapBase(cy: Core): SnapBase {
       source: e.source().id(),
       target: e.target().id(),
       kind: String(e.data("linkKind") ?? ""),
+      carries: e.data("carries") as string[] | undefined,
     });
   });
   return { nodes, links };
@@ -459,6 +466,7 @@ function paintOverviewRoutes(
     const b = n.data("b") as string | undefined;
     n.toggleClass("chip-route-on", !!a && !!b && ids.has(a) && ids.has(b));
   }
+  scene.setBoardLit(ids);
   markCollapsedCards(scene, ids);
   markRegions(scene, ids);
   paintRelations(scene, sources, ids, protect);
@@ -488,6 +496,7 @@ function clearRoutes(scene: BoardScene) {
   for (const n of scene.nodes(".chip-route-on, .chip-relation-on, .card-path, .region-lit")) {
     n.removeClass("chip-route-on chip-relation-on card-path region-lit");
   }
+  scene.setBoardLit(null);
   markProtection(scene, null);
 }
 
@@ -524,7 +533,8 @@ function lerp(a: number, b: number, t: number): number {
 // A row's colours from its classes, in the stylesheet's order: hover or a
 // click path wins over a lit group, which wins over the plain row.
 function rowLook(n: NodeSingular, p: BoardPalette): RowLook {
-  const label = String((n.hasClass("TransitGateway") ? n.data("trayLabel") : n.data("displayLabel")) ?? "");
+  // Customer Networks' name runs upwards, which a sliding row cannot draw.
+  const label = n.hasClass(NETWORKS_LABEL) ? "" : String((n.hasClass("TransitGateway") ? n.data("trayLabel") : n.data("displayLabel")) ?? "");
   if (n.hasClass("hovered") || n.hasClass("highlighted") || n.selected()) {
     return { fill: p.rowLitFill, stroke: p.rowLitBorder, width: 3, text: p.rowLitText, label };
   }
@@ -1708,6 +1718,9 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
       // the end, so Cytoscape has nothing to draw while the board moves.
       const ghosts: Ghost[] = [];
       const restore: { n: NodeSingular; to: { x: number; y: number }; untuck: boolean }[] = [];
+      // Parked only once the view is measured: a parked row would count as part
+      // of the board, and the fit would shrink it to nothing.
+      const park: (() => void)[] = [];
       cy.batch(() => {
         arrange(true);
         syncLoadBalancers();
@@ -1722,13 +1735,13 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
           if (from.tucked && !tucked) {
             ghosts.push({ kind: "in", from: to, to, ...size, look: rowLook(n, paletteRef.current) });
             restore.push({ n, to, untuck: true });
-            n.addClass("card-tucked").position(PARKED);
+            park.push(() => n.addClass("card-tucked").position(PARKED));
           } else if (!from.tucked && tucked) {
             ghosts.push({ kind: "out", from, to: from, ...size, look: from.look });
           } else if (!tucked && (Math.abs(from.x - to.x) > 0.5 || Math.abs(from.y - to.y) > 0.5)) {
             ghosts.push({ kind: "move", from, to, ...size, look: rowLook(n, paletteRef.current) });
             restore.push({ n, to, untuck: false });
-            n.position(PARKED);
+            park.push(() => n.position(PARKED));
           }
         });
       });
@@ -1763,6 +1776,7 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
         return;
       }
 
+      cy.batch(() => park.forEach((go) => go()));
       for (const key of openCards(coreRef.current)) movingCards.add(key);
       if (focusKey) movingCards.add(focusKey);
       relayoutingRef.current = true;
@@ -1924,6 +1938,13 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
         });
       }
     }
+    // The DX table shows what the page's gateways reach, and the account's own.
+    if (inAccount) {
+      const ends = new Set(accountTgws.union(racked).map((n) => n.id()));
+      const own = cy.nodes(DX_ROW_SEL).filter((n) => accountIdOf(n) === account);
+      const shown = dxOfPage(ends, own.map((n) => n.id()), dxLinks(cy));
+      racked = racked.union(cy.nodes(DX_ROW_SEL).filter((n) => shown.has(n.id()))) as NodeCollection;
+    }
     boardModeRef.current = !inAccount;
     setOverview(!inAccount);
     overflowCheckRef.current();
@@ -1946,7 +1967,7 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
 
     // Each gateway type is a tier in both views: a tray row on the overview,
     // an account view object (icon row) otherwise.
-    const trayNodes = cy.nodes(".CustomerGateway, .VpnGateway, .DirectConnectGateway, .DirectConnect");
+    const trayNodes = cy.nodes(`.CustomerGateway, .VpnGateway, ${DX_ROW_SEL}`);
     const rows = tgws.union(trayNodes);
     rows.toggleClass("tray-card", !inAccount);
     rows.toggleClass("acct-obj", inAccount);
@@ -2014,7 +2035,7 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
     // Isolate leaves only the open card's group on the overview board.
     const keep = inAccount ? null : isolateRef.current?.rows;
     if (keep) {
-      cy.nodes(".TransitGateway, .VpcPort, .CustomerGateway, .VpnGateway, .DirectConnectGateway, .DirectConnect").forEach((n) => {
+      cy.nodes(`.TransitGateway, .VpcPort, .CustomerGateway, .VpnGateway, ${DX_ROW_SEL}`).forEach((n) => {
         if (!keep.has(n.id()) && n.style("display") !== "none") n.style("display", "none");
       });
     }
@@ -2502,6 +2523,8 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
     if (!cy || isolateRef.current || !boardModeRef.current || !coreRef.current.primary) return;
     const rowCard = sceneRef.current.rowCard;
     const rows = isolateRows(isolateCards(coreRef.current, rowCard), rowCard);
+    // The DX table keeps what the shown gateways reach.
+    for (const id of dxOfPage(rows, [], dxLinks(cy))) rows.add(id);
     isolateRef.current = { rows, viewport: { zoom: cy.zoom(), pan: { ...cy.pan() } } };
     setIsolated(true);
     clearSelection();
@@ -2572,7 +2595,12 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
       if (containerRef.current) {
         const scroll = attachCanvasScroll(containerRef.current, cy, () => contentBoxRef.current());
         scrollRef.current = scroll;
-        wheelDetachRef.current = attachCanvasWheel(containerRef.current, cy, scroll.clamp);
+        const detachWheel = attachCanvasWheel(containerRef.current, cy, scroll.clamp);
+        const detachRest = attachPointerRest(containerRef.current);
+        wheelDetachRef.current = () => {
+          detachWheel();
+          detachRest();
+        };
       }
       layerRef.current?.setPalette(paletteRef.current);
       layerRef.current?.setFont(fontRef.current);
@@ -3247,7 +3275,8 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
       const rowHoverAllowed = (row: NodeSingular) => {
         const primary = coreRef.current.primary;
         if (!boardModeRef.current || !primary) return true;
-        if (row.hasClass(LEFT_RESERVE_CLASS)) return true;
+        // The DX table is always open, like the ingress table.
+        if (row.hasClass(LEFT_RESERVE_CLASS) || row.is(DX_ROW_SEL)) return true;
         const card = sceneRef.current.rowCard.get(row.id());
         return !!card && primary.open.has(card);
       };
@@ -3405,6 +3434,7 @@ const TopologyGraph = forwardRef<TopologyGraphHandle, Props>(function TopologyGr
           });
           for (const n of sceneRef.current.nodes(".chip-route-on")) if (!routes.includes(n)) n.removeClass("chip-route-on");
           for (const n of routes) n.addClass("chip-route-on");
+          sceneRef.current.setBoardLit(ids);
           markCollapsedCards(sceneRef.current, ids);
           markRegions(sceneRef.current, ids);
           paintRelations(sceneRef.current, sources, ids, protect);

@@ -17,6 +17,7 @@ from collector.aws.response_filter import PARSED_MEMBERS
 from collector.aws.run import RunReport
 from collector.aws.sample_fields import KEEP, safe_item
 from collector.aws.samples import SampleAccountSession
+from common.config import get_settings
 from common.topology import Topology
 
 from denied import FailingSession, client_error
@@ -247,6 +248,26 @@ def test_a_role_without_the_permissions_still_gives_a_complete_scan(fake) -> Non
     assert set(topo.optional_actions) == set(ACTIONS.values()) - {"directconnect:DescribeDirectConnectGatewayAssociations"}
     assert _dx_labels(topo) == set()
     assert any(n.label == "Vpc" for n in topo.nodes)
+
+
+@pytest.mark.parametrize(("value", "collected"), [(None, True), ("true", True), ("false", False)])
+def test_the_setting_leaves_direct_connect_out_as_a_whole(fake, monkeypatch, value: str | None, collected: bool) -> None:
+    monkeypatch.delenv("COLLECT_DIRECT_CONNECT", raising=False)
+    if value:
+        monkeypatch.setenv("COLLECT_DIRECT_CONNECT", value)
+    get_settings.cache_clear()
+    try:
+        # Off makes no call, so a role that refuses them reports nothing.
+        denied = collect(FailingSession(_session(fake, HUB_EU), _denied()), REGIONS)
+        topo = collect(_session(fake, HUB_EU), REGIONS)
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()
+    assert bool(_dx_labels(topo)) is collected
+    assert bool(denied.optional_actions) is collected
+    # An attachment names a gateway, and that alone must not bring one back.
+    assert bool(_dx_labels(denied)) is collected
+    assert topo.incomplete == [] and any(n.label == "TransitGateway" for n in topo.nodes)
 
 
 def test_an_attachment_proves_a_gateway_that_could_not_be_read(fake) -> None:

@@ -398,7 +398,13 @@ It does not stop the scan.
 | `DescribeDirectConnectGateways` | Once per account | Each gateway, which is global |
 | `DescribeDirectConnectGatewayAssociations` | Once per gateway | The VPN and transit gateways behind it |
 
-Each call is a part of its own and is optional. There is no setting for it. The
+`COLLECT_DIRECT_CONNECT` is on by default. While it is off, a scan makes none of
+these calls and `--feed-local` reads none of their files. A cycle that prunes then
+starts by removing every stored circuit, interface, and gateway, whichever account
+owns it. It also removes a VPN or transit gateway that only Direct Connect named. A route that names a Direct
+Connect gateway stays in its route table's list, because it is part of that table.
+
+Each call is a part of its own and is optional, so a role may refuse it. The
 role never gets `DescribeRouterConfiguration` or `DescribeLoa`, and a test fails if
 a policy grants one.
 

@@ -1,5 +1,6 @@
 import type { ElementDefinition } from "cytoscape";
 import type { Graph, GraphEdge, GraphNode } from "../../types";
+import { buildDirectConnect, DX_LABEL, DX_LINK, DX_TABLE_LABELS, DXGW_LABEL } from "./directConnect";
 import { buildNetworkAcls } from "./networkAcl";
 
 // Backend labels that are never rendered as their own nodes. Account/backend AZ
@@ -27,8 +28,6 @@ const SHIELD_OTHER = "Other";
 const RACK_MOD_LABELS = new Set([
   "CustomerGateway",
   "VpnGateway",
-  "DirectConnectGateway",
-  "DirectConnect",
 ]);
 
 // Only backbone/connectivity relationships are drawn as edges. Containment
@@ -339,8 +338,8 @@ export function toElements(graph: Graph): ElementDefinition[] {
   // TGW route table -> its owning (logical) TGW, used to show a table only while
   // its transit gateway is expanded.
   const rtToTgw = new Map<string, string>();
-  // VPN and Direct Connect gateways do not store an account. The VPC they
-  // attach to does, and that is what the overview tray groups them by.
+  // A VPN gateway does not store an account. The VPC it attaches to does, and
+  // that is what the overview tray groups it by.
   const gatewayVpc = new Map<string, string>();
   for (const e of graph.edges) {
     if (e.type === "HAS_SUBNET") subnetToVpc.set(e.target, e.source);
@@ -353,7 +352,7 @@ export function toElements(graph: Graph): ElementDefinition[] {
       if (
         src &&
         tgt?.label === "Vpc" &&
-        (src.label === "VpnGateway" || src.label === "DirectConnectGateway")
+        src.label === "VpnGateway"
       ) {
         gatewayVpc.set(e.source, e.target);
       }
@@ -375,9 +374,7 @@ export function toElements(graph: Graph): ElementDefinition[] {
     if (n.label === "Account" && typeof name === "string" && name && name !== n.id) accountName.set(n.id, name);
   }
   const withGatewayLocation = (node: GraphNode): GraphNode => {
-    if (node.label !== "VpnGateway" && node.label !== "DirectConnectGateway" && node.label !== "DirectConnect") {
-      return node;
-    }
+    if (node.label !== "VpnGateway") return node;
     const vpc = nodeById.get(gatewayVpc.get(node.id) ?? "");
     const accountId = vpc?.properties["accountId"];
     const region = vpc?.properties["region"];
@@ -563,6 +560,21 @@ export function toElements(graph: Graph): ElementDefinition[] {
     return parent && parent !== n.id ? parent : undefined;
   };
 
+  // Attachments are recorded on the copy of the TGW that lives in the attached
+  // resource's account, but the gateway hangs off the TGW itself: every link into
+  // the TGW zone is pulled onto the owner's copy, and the other accounts' copies
+  // reach it over the ownership link.
+  const masterTgw = (id: string) => {
+    const n = nodeById.get(id);
+    if (!n || n.label !== "TransitGateway") return id;
+    return parentTgwOf(n) ?? id;
+  };
+  const dx = buildDirectConnect(graph, masterTgw, tgwVpnEdges);
+  const withDirectConnect = (node: GraphNode): GraphNode => {
+    const details = dx.gatewayDetails.get(node.id);
+    return details ? { ...node, properties: { ...node.properties, ...details } } : node;
+  };
+
   // Which ACL each subnet uses, and the VPCs that keep room for the object.
   const acls = buildNetworkAcls(graph);
   const aclVpcs = new Set([...acls.keys()].map((id) => subnetToVpc.get(id)));
@@ -576,7 +588,8 @@ export function toElements(graph: Graph): ElementDefinition[] {
 
   // --- nodes ---
   for (const node of graph.nodes) {
-    if (HIDDEN_LABELS.has(node.label)) continue;
+    // The DX table's objects are built from several nodes each, below.
+    if (HIDDEN_LABELS.has(node.label) || node.label === DX_LABEL || node.label === DXGW_LABEL) continue;
 
     if (node.label === "Region") {
       elements.push({
@@ -825,7 +838,7 @@ export function toElements(graph: Graph): ElementDefinition[] {
     if (node.label === "ShieldProtection") continue;
 
     // Top-level backbone nodes (TGW, VPN, VGW, CGW).
-    const located = withGatewayLocation(node);
+    const located = withDirectConnect(withGatewayLocation(node));
     const extra: Record<string, unknown> = {};
     let displayLabel = nameOrId(located);
     if (node.label === "TransitGateway") {
@@ -846,6 +859,20 @@ export function toElements(graph: Graph): ElementDefinition[] {
     elements.push({
       data: { id: located.id, nodeLabel: located.label, displayLabel, node: located, ...extra },
       classes: located.label,
+    });
+  }
+
+  // --- the DX table's objects ---
+  for (const node of dx.objects) {
+    elements.push({
+      data: {
+        id: node.id,
+        nodeLabel: node.label,
+        displayLabel: nameOrId(node),
+        circuits: node.properties["circuitCount"] ?? 1,
+        node,
+      },
+      classes: node.properties["uncollected"] === true ? `${node.label} dx-uncollected` : node.label,
     });
   }
 
@@ -1010,16 +1037,6 @@ export function toElements(graph: Graph): ElementDefinition[] {
     vpnToTgws.get(vpn)!.add(tgw);
   }
 
-  // Attachments are recorded on the copy of the TGW that lives in the attached
-  // resource's account, but the gateway hangs off the TGW itself: every link into
-  // the TGW zone is pulled onto the owner's copy, and the other accounts' copies
-  // reach it over the ownership link.
-  const masterTgw = (id: string) => {
-    const n = nodeById.get(id);
-    if (!n || n.label !== "TransitGateway") return id;
-    return parentTgwOf(n) ?? id;
-  };
-
   // A VPN terminates on either a VGW or a TGW; its customer gateway is the far
   // (on-premise) end in both cases.
   for (const [vpn, cgw] of vpnToCgw) {
@@ -1047,6 +1064,22 @@ export function toElements(graph: Graph): ElementDefinition[] {
     if (n.label !== "TransitGateway") continue;
     const parent = parentTgwOf(n);
     if (parent) boardLink(n.id, parent, "own");
+  }
+  // Direct Connect: customer networks -> DX -> its gateway -> VGW or TGW.
+  // `carries` holds the customer gateways of a VPN over a public interface.
+  for (const l of dx.links) {
+    if (!rendered.has(l.source) || !rendered.has(l.target)) continue;
+    elements.push({
+      data: {
+        id: `boardlink::${DX_LINK}::${l.source}::${l.target}`,
+        source: l.source,
+        target: l.target,
+        linkKind: DX_LINK,
+        carries: l.carries,
+        networks: l.networks,
+      },
+      classes: "board-link",
+    });
   }
   // Direct relations between ingress objects. Hidden; the layout routes them
   // once it knows which of the two ends are on the canvas.
@@ -1086,8 +1119,7 @@ const OVERVIEW_LABELS = new Set([
   "TransitGateway",
   "CustomerGateway",
   "VpnGateway",
-  "DirectConnectGateway",
-  "DirectConnect",
+  ...DX_TABLE_LABELS,
   "LoadBalancer",
   "ApiGateway",
   "CloudFront",

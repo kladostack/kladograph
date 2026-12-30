@@ -164,6 +164,8 @@ and never write a release number in a doc command. A pinned install writes
   `topo.mark_denied`, and only the sections it feeds keep their old rows. The
   exception is a part in `OPTIONAL_PARTS`, today Direct Connect. A denied call
   there calls `topo.mark_optional_denied`, and its old rows are pruned.
+  With `COLLECT_DIRECT_CONNECT` off, `graph_writer.remove_parts` removes them
+  for every account.
 - A new AWS call gets its action in `ACTIONS`, its section in `_part`, and the
   sections built from its answer in `KEPT_WITH`, or its part in `OPTIONAL_PARTS`
   (`backend/collector/aws/permissions.py`). A call made only with

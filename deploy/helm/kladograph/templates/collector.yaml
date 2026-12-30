@@ -60,6 +60,8 @@ spec:
               value: {{ join "," .Values.aws.regions | quote }}
             - name: COLLECT_SECURITY_RULES
               value: {{ .Values.collector.securityRules | quote }}
+            - name: COLLECT_DIRECT_CONNECT
+              value: {{ .Values.collector.directConnect | quote }}
             {{- if .Values.aws.profile }}
             - name: AWS_PROFILE
               value: {{ .Values.aws.profile | quote }}

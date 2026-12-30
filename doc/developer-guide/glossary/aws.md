@@ -16,7 +16,10 @@ on [schema/aws.md](../schema/aws.md). Placement is
 | Backbone object | Transit gateway, or TGW. |
 | Backbone search | Account search. A pick opens the account's detailed view. |
 | Launch tab | On open Master and Shared Transit Gateways cards. Opens the account's detailed view. |
-| Core table | The seven tiers, which are Customer Gateways, VPN gateways, Direct Connect gateways, Direct Connect circuits, Master Transit Gateways, Shared Transit Gateways, and `No Transit Gateway (VPCs Only)`. The last is drawn only when such an account exists. |
+| Core table | The five tiers, which are Customer Gateways, VPN gateways, Master Transit Gateways, Shared Transit Gateways, and `No Transit Gateway (VPCs Only)`. The last is drawn only when such an account exists. |
+| DX table | Direct Connect, at the right of both views. It holds the `DXGWs` and `DXs` columns and Customer Networks. It exists only with Direct Connect data. |
+| DX container | The DX table in the detailed view, in its own dashed container. |
+| Pulse | The traffic on a lit Direct Connect path, a ball with a fading tail that runs from the gateways to Customer Networks. |
 | Ingress table | One revealed account. It holds the `Load Balancers` tier, then `API Gateways`, `WAF Regional`, the CloudFront region card, and `WAF Global`. |
 | Ddos-protection table | `AWS Shield` objects, for the load-balancer and CloudFront tiers. |
 | AWS Shield object | One per ingress tier and account. It stands for every Shield Advanced protection in that tier, which are `ShieldProtection` nodes. The frontend builds it as a `ShieldTier`, and it is not a stored node. A protection whose resource is not on the map joins the tier its ARN names, or an `Other` object that only the detailed view shows. |
@@ -47,7 +50,7 @@ on [schema/aws.md](../schema/aws.md). Placement is
 | Under bus | A line inside an availability zone, under its subnets. It joins the private subnets that route to the NAT gateway hung under that zone. |
 | Container table | The VPC table, which holds regions, their VPCs, and what is inside each VPC. |
 | Explorer columns | Account on the wheel, then region, then transit gateway and VPC, then subnet. |
-| Collapsed and open cards | The six core-table tiers only. Ingress-table cards are always open. |
+| Collapsed and open cards | The core-table tiers only. Ingress-table and DX table cards are always open. |
 
 ### Objects
 
@@ -58,7 +61,11 @@ on [schema/aws.md](../schema/aws.md). Placement is
 | VPCs-only account | An account with VPCs and no transit gateway, owned or shared. Its tier is titled `No Transit Gateway (VPCs Only)` and its lighting tier is `VpcOnly`. | `vpcOnlyAccounts` |
 | Region port | The invisible row a VPCs-only region card is built around. The region's VPN gateway link and ingress routes end on the card's left edge, where the port sits. | `VpcPort`, `vpcPortId` |
 | Chip label | The account, region, and mode text built for a transit gateway or gateway. The layout sorts rows by it. | `chipLabel` |
-| Edge gateway | A VPN gateway, Direct Connect gateway, or Direct Connect circuit. It sits between a transit gateway and the outside. | |
+| Edge gateway | A VPN gateway or Direct Connect gateway. It sits between a transit gateway and the outside. | |
+| DX | The Direct Connect circuits of one account in one location, drawn as one object. | `DirectConnect`, `buildDirectConnect` |
+| DXGW | A Direct Connect gateway. | `DirectConnectGateway` |
+| Customer Networks | One object for everything behind the circuits. Made by the map, not stored. | `CustomerNetworks` |
+| Uncollected DX | A circuit known only from a virtual interface, because its account is not collected. Made by the map, not stored. | `dx-uncollected` |
 | External gateway | A customer gateway, which is the far end of a VPN. | `CustomerGateway` |
 | VPN connection | Wiring, not an object. Never drawn. The customer gateway at its far end is drawn. | `VpnConnection` |
 | Route table copy | One account's copy of a shared transit gateway route table. | `TgwRouteTable` |
@@ -72,6 +79,7 @@ on [schema/aws.md](../schema/aws.md). Placement is
 |---|---|---|
 | Ownership | A shared transit gateway and its master copy. The walk climbs it and does not descend into other shared copies. | `own` |
 | Edge | A VPN gateway and a transit gateway attached to the same VPC. | `edge` |
+| Direct Connect | Customer Networks to a DX, a DX to a Direct Connect gateway, and either of them to a VPN gateway or transit gateway. It carries the ranges behind it. | `dx` |
 | External | A customer gateway and what its VPN terminates on. | `external` |
 | Peering | Two transit gateways. One hop only, and not part of an overview path walk. | `chip-link` |
 

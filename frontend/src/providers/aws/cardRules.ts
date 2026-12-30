@@ -8,7 +8,7 @@
 //   headHover  the title strip takes the toggle's light tint under the
 //              pointer, and the pointer becomes a hand
 //   toggle     the expand / collapse button: "double" chevrons, or none
-//              (ingress cards are always open and have no toggle)
+//              (ingress and DX cards are always open and have no toggle)
 
 import type { TierId } from "./litRules";
 import { TIER_BY_TITLE } from "./litRules";
@@ -23,12 +23,15 @@ export type CardHeadRule = {
 const CORE: CardHeadRule = { tallHead: true, launch: false, headHover: true, toggle: "double" };
 const CORE_LAUNCH: CardHeadRule = { ...CORE, launch: true };
 const INGRESS: CardHeadRule = { tallHead: false, launch: false, headHover: false, toggle: "none" };
+// The DX table's cards are always open, like the ingress table's.
+const DX_CARD: CardHeadRule = INGRESS;
 
 export const GlobalViewCardHeadRule: Record<TierId, CardHeadRule> = {
   CustomerGateway: CORE,
   VpnGateway: CORE,
-  DirectConnectGateway: CORE,
-  DirectConnect: CORE,
+  DirectConnectGateway: DX_CARD,
+  DirectConnect: DX_CARD,
+  CustomerNetworks: DX_CARD,
   MasterTGW: CORE_LAUNCH,
   SharedTGW: CORE_LAUNCH,
   VpcOnly: CORE_LAUNCH,

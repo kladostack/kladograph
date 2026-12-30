@@ -120,6 +120,16 @@ It deletes everything in that database first.
 uv run python scripts/seed_fake_db.py --uri bolt://localhost:7689 --wipe
 ```
 
+The fake accounts have Direct Connect. To see the map without it, turn it off for
+one feed, and run the same command without the variable to bring it back:
+
+```bash
+COLLECT_DIRECT_CONNECT=false uv run python -m collector --feed-local --reset
+```
+
+Use `--reset`, because `--update` removes nothing. The seed script has
+`--no-direct-connect` for the same purpose.
+
 `--write-accounts` replaces the `99999` ids in `ACCOUNTS_FILE` and keeps the
 others. Without it, the ids are printed. The previous `99999` files are
 removed first.

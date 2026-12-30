@@ -107,6 +107,9 @@ AWS is the only provider you can select. The colours for this view are in
 | Icons | `providers/aws/icons.ts` |
 | Overview decoration and its hit tests | `providers/aws/boardScene.ts` |
 | Drawing the decoration, the overview row names, and the open and close motion | `providers/aws/boardLayer.ts` |
+| The arrows and the pulse that move along a lit path | `providers/aws/movingTraffic.ts` |
+| Holding back pointer moves that only pass over the map | `components/pointerRest.ts` |
+| Letting the drawing loop sleep while nothing changes | `providers/aws/idleRender.ts` |
 | The security objects beside an open VPC, and which selection shows them | `providers/aws/securityObjects.ts`, `providers/aws/securityIcons.ts` |
 | What the security windows show | `providers/aws/securityGroups.ts`, `providers/aws/networkAcl.ts` |
 | Which core-table cards open together, and their colours | `providers/aws/coreCards.ts` |

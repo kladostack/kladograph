@@ -21,8 +21,6 @@ export const VPC_TIER_TITLE = "VPCs";
 export const DetailViewTierRule: readonly DetailViewTier[] = [
   { title: "Customer Gateways" },
   { title: "VPN Gateways" },
-  { title: "Direct Connect Gateways" },
-  { title: "Direct Connects" },
   { title: "Master Transit Gateways" },
   { title: "Shared Transit Gateways" },
 ];
@@ -34,8 +32,6 @@ export const DetailViewRoutingTierRule: readonly DetailViewTier[] = [{ title: RO
 const TIER_BY_LABEL: Record<string, string> = {
   CustomerGateway: "Customer Gateways",
   VpnGateway: "VPN Gateways",
-  DirectConnectGateway: "Direct Connect Gateways",
-  DirectConnect: "Direct Connects",
   TgwRouteTable: ROUTING_TIER_TITLE,
 };
 
@@ -192,6 +188,10 @@ export interface AccountBoardPlan {
   sideW: number;
   // The widest run on the left side: where the leftmost object starts.
   leftW: number;
+  // The widest run on the right side.
+  rightW: number;
+  // The last row line of the first tier.
+  firstLineY: number;
   // First and last row line of the whole board: the MainBackbone's span.
   spineY1: number;
   spineY2: number;
@@ -322,6 +322,8 @@ export function planAccountBoard(
   let y = at.top;
   let sideW = 0;
   let leftW = 0;
+  let rightW = 0;
+  let firstLineY = at.top;
   let spineY1: number | null = null;
   let spineY2 = at.top;
   tiers.forEach(({ rule, objects: tierObjects }, ti) => {
@@ -350,6 +352,7 @@ export function planAccountBoard(
         const w = runWidth(side);
         sideW = Math.max(sideW, w);
         if (si === 0) leftW = Math.max(leftW, w);
+        else rightW = Math.max(rightW, w);
         let x = si === 0 ? at.spineX - at.inner - w : at.spineX + at.inner;
         const cellLeft = new Map<string, number>();
         side.forEach((o, k) => {
@@ -415,6 +418,7 @@ export function planAccountBoard(
       spineY2 = lineY;
       rowTop = lineY + m.rowGap;
     }
+    if (ti === 0) firstLineY = lineY;
     // The band reaches half a tier gap past the tier, so bands and the plain
     // tiers between them meet with nothing left over.
     if (banded) {
@@ -442,6 +446,8 @@ export function planAccountBoard(
     spineX: at.spineX,
     sideW,
     leftW,
+    rightW,
+    firstLineY,
     spineY1: y1,
     spineY2,
     positions,

@@ -79,6 +79,8 @@ export interface BoardPalette {
   // The ring on a web ACL or Shield and the rows it protects, and the
   // glowing sheath around the orange route between them.
   protectRing: string;
+  // A DX's number of circuits.
+  countBadge: string;
   // The bars in the security group shield. Its border is `lit`.
   groupBars: string;
   // A network ACL's deny. Its allow is `protectRing`.
@@ -88,6 +90,8 @@ export interface BoardPalette {
   // Detailed view: a highlighter band over every lit VPC peering route, one
   // band however many peerings share a wire. Under the traffic arrows.
   peerHighlight: string;
+  // The same band over a lit Direct Connect path, in both views.
+  dxHighlight: string;
   peerHighlightAlpha: number;
   peerHighlightW: number;
   // Sheath width either side of the orange, model units, and its glow blur in
@@ -175,11 +179,13 @@ const LIGHT_BASE: BasePalette = {
   rowLitBorder: "#C2410C",
   rowLitText: "#7c2d12",
   protectRing: "#16A34A",
+  countBadge: "#15803D",
   groupBars: "#7C3AED",
   deny: "#DC2626",
   protectSheath: "#3DFF8F",
   protectGlow: "rgba(34, 230, 120, 0.55)",
   peerHighlight: "#8B5A2B",
+  dxHighlight: "#8B5A2B",
   peerHighlightAlpha: 0.55,
   peerHighlightW: 16,
   protectSheathPad: 3.5,
@@ -254,11 +260,13 @@ const DARK_BASE: BasePalette = {
   rowLitBorder: "#fb923c",
   rowLitText: "#ffedd5",
   protectRing: "#4ADE80",
+  countBadge: "#4ADE80",
   groupBars: "#C4B5FD",
   deny: "#F97066",
   protectSheath: "#5CFFA3",
   protectGlow: "rgba(92, 255, 163, 0.85)",
   peerHighlight: "#A9743F",
+  dxHighlight: "#A9743F",
   peerHighlightAlpha: 0.55,
   peerHighlightW: 16,
   protectSheathPad: 6,
@@ -322,7 +330,7 @@ export const DARK_BOARD: BoardPalette = complete(DARK_BASE);
 
 // Route colours a reader may change in Settings > General. A key left out
 // keeps the theme's own colour; one value serves both themes.
-export type RouteColorKey = "flowEgress" | "flowIngress" | "peerHighlight" | "protectSheath";
+export type RouteColorKey = "flowEgress" | "flowIngress" | "peerHighlight" | "dxHighlight" | "protectSheath";
 export type RouteColors = Partial<Record<RouteColorKey, string>>;
 
 export function boardPalette(theme: Theme, colors: RouteColors = {}): BoardPalette {

@@ -373,6 +373,7 @@ def collect(session: AccountSession, regions: list[str], sink: Any = None) -> To
 
     # Direct Connect gateways that transit gateway attachments name.
     named: list[NamedGateway] = []
+    direct_connect = get_settings().collect_direct_connect
     for region in regions:
         logger.info("Scanning account %s region %s", session.account_id, region)
         try:
@@ -381,8 +382,10 @@ def collect(session: AccountSession, regions: list[str], sink: Any = None) -> To
             logger.exception("Failed to scan region %s", region)
             topo.mark_incomplete(f"region {region}")
 
-        _collect_direct_connect(session, region, topo, aliases, sink)
-    _collect_direct_connect_gateways(session, regions, topo, aliases, named, sink)
+        if direct_connect:
+            _collect_direct_connect(session, region, topo, aliases, sink)
+    if direct_connect:
+        _collect_direct_connect_gateways(session, regions, topo, aliases, named, sink)
 
     # After the regions, so a protection links only to balancers this scan found.
     try:
