@@ -901,6 +901,14 @@ select {
   transform: translateX(-100%);
 }
 
+.rail-tip-below.rail-tip-up {
+  transform: translate(-50%, -100%);
+}
+
+.rail-tip-below.rail-tip-end.rail-tip-up {
+  transform: translate(-100%, -100%);
+}
+
 .rail-tip-text {
   font-weight: 700;
   overflow-wrap: anywhere;
@@ -1403,34 +1411,69 @@ select {
   pointer-events: none;
 }
 
-/* The map manual: the detail window's glass and readout, in the bottom-right
-   corner of the screen, flush with both edges, so only its top-left corner
-   rounds. Rolled down it is its title bar; rolled up the sections scroll. */
+/* Moved by the reader: anywhere in the canvas, measured from its top-right
+   corner. The clamps keep it inside when the browser window gets smaller, and
+   move it up when it rolls down with less than `--need` under it. */
+.detail-window.is-docked.is-moved {
+  --top: clamp(0px, var(--at-top), max(0px, 100% - var(--need)));
+  position: absolute;
+  top: var(--top);
+  right: clamp(0px, var(--at-right), max(0px, 100% - var(--menu-w) - var(--w)));
+  max-width: calc(100% - var(--menu-w));
+  max-height: calc(100% - var(--top));
+  border: 1px solid var(--term-edge);
+  border-radius: 12px;
+}
+
+.detail-window.is-docked.is-moved.has-news,
+.detail-window.is-docked.is-moved[data-near-home] {
+  border-color: var(--term-head);
+}
+
+.detail-window-move {
+  cursor: grab;
+  touch-action: none;
+}
+
+.is-moved .detail-window-move {
+  cursor: pointer;
+}
+
+.is-moving .detail-window-move {
+  cursor: grabbing;
+}
+
+/* The map manual: the detail window's glass and readout, beside the left menu
+   and its Legend icon. It grows up from above the canvas's bottom-left tiles,
+   and an open menu pane lies over it. */
 .map-manual.is-corner {
   position: fixed;
-  right: 0;
-  bottom: 0;
-  z-index: 6;
-  width: min(380px, 100vw);
-  max-height: calc(100vh - 140px);
-  border-right: 0;
-  border-bottom: 0;
-  border-radius: 12px 0 0 0;
+  bottom: 92px;
+  left: 56px;
+  z-index: 3;
+  width: min(380px, calc(100vw - 56px));
+  max-height: calc(100vh - 148px);
+  border-left: 0;
+  border-radius: 0 12px 12px 0;
 }
 
-.map-manual.is-rolled .detail-window-title {
-  height: 40px;
-  gap: 8px;
+/* The Legend icon stands out in both themes, in the readout's own colours. */
+.legend-btn {
+  border-color: var(--term-edge);
+  background: var(--term-glass);
+  color: var(--term-head);
 }
 
-.map-manual.is-rolled .detail-window-glyph,
-.map-manual.is-rolled .detail-window-glyph svg {
-  width: 20px;
-  height: 20px;
+.legend-btn:hover {
+  border-color: var(--term-head);
+  background: var(--term-glass);
+  color: var(--term-head);
 }
 
-.map-manual.is-rolled .panel-title {
-  font-size: 14px;
+.legend-btn[aria-expanded="true"] {
+  border-color: var(--term-head);
+  background: var(--term-head);
+  color: var(--term-glass);
 }
 
 /* IngressMapModal: a window like the settings window (the panel surface,

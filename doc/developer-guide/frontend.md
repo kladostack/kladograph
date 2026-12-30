@@ -108,6 +108,8 @@ AWS is the only provider you can select. The colours for this view are in
 | Overview decoration and its hit tests | `providers/aws/boardScene.ts` |
 | Drawing the decoration, the overview row names, and the open and close motion | `providers/aws/boardLayer.ts` |
 | The Direct Connect objects, their links, and the ranges behind them | `providers/aws/directConnect.ts` |
+| How many cards go on a line of the lowest two tiers on Fit to Screen with a card open | `providers/aws/packageFill.ts` |
+| Where each wire starts and ends when those cards slide | `providers/aws/boardSlide.ts` |
 | Placing the DX table in both views, its lit paths, and the pulse's timing | `providers/aws/dxTable.ts` |
 | The arrows and the pulse that move along a lit path | `providers/aws/movingTraffic.ts` |
 | Holding back pointer moves that only pass over the map | `components/pointerRest.ts` |

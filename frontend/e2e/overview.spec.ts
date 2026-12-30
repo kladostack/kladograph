@@ -125,6 +125,24 @@ test.describe("Dynamic map overview", () => {
     }
   });
 
+  test("isolate is one slide, and Exit isolate in the middle of it puts the board back", async ({ page }) => {
+    const map = await openMap(page);
+    const title = await map.firstCardTitle();
+    await page.mouse.click(title.x, title.y);
+    const isolate = page.getByRole("button", { name: "Isolate open card" });
+    await expect(isolate).toBeVisible();
+    // Rows wait parked until a slide lands. Ingress rows that are off stay there.
+    const parked = () => map.eval<number>("return cy.nodes('.tray-card').filter((n) => n.visible() && !n.hasClass('card-tucked') && !n.hasClass('lr-off') && n.position('x') < -50000).length");
+    const spots = () => map.eval<string>("return cy.nodes('.tray-card').filter((n) => n.visible()).map((n) => n.id() + Math.round(n.position('x')) + ',' + Math.round(n.position('y'))).join('|')");
+    await expect.poll(parked).toBe(0);
+    const before = await spots();
+    await isolate.click();
+    expect(await parked()).toBeGreaterThan(0);
+    await page.getByRole("button", { name: "Exit isolate" }).click();
+    await expect.poll(parked).toBe(0);
+    await expect.poll(spots).toBe(before);
+  });
+
   test("row names are drawn by the board layer, not by Cytoscape", async ({ page }) => {
     const map = await openMap(page);
     const title = await map.firstCardTitle();

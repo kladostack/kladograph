@@ -386,7 +386,8 @@ row also wraps once the cards on it, plus the next card, would pass 10 units.
 One unit is the width of an account card that holds one region and one object.
 A wider card counts as its laid-out width divided by that unit. The default is
 10 units. A card wider than that still starts a row. The wrap still happens
-earlier when the next card would not fit the core table.
+earlier when the next card would not fit the core table. The limit of 10 does not
+apply to rows that [Fit to Screen fills again](#fit-to-screen-with-a-card-open).
 
 The wrap width is chosen so that, once every tier is stacked and the view is
 fitted, a row with enough cards still spans the core table on screen. A stack
@@ -396,8 +397,10 @@ sets the row width, and the fit keeps the whole board inside it.
 
 Cards in a row are not centered. Rows are packed from collapsed cards, so
 every card counts as one unit, and the wrap width is measured on the
-all-collapsed board. An open card's width is a whole number of one-object
-columns. N columns take the width of N one-object cards placed end to end,
+all-collapsed board. Opening the first card keeps those rows. Only
+[Fit to Screen with a card open](#fit-to-screen-with-a-card-open) changes how many
+cards the rows of the lowest two tiers hold. An open card's width is a whole
+number of one-object columns. N columns take the width of N one-object cards placed end to end,
 including the gap between them. If the space to the right of the last region
 is at least one full single-object card, the account shrinks by that many
 cards. Height follows the objects stacked in the card.
@@ -467,7 +470,7 @@ changes, to a lighter violet, and the cursor becomes a pointer. Nothing glows
 outside it. While pressed, it turns dark violet with no lift. A click opens the
 account's detailed view, and the card neither opens nor closes.
 
-Opening a card does the following:
+Opening a card while every card is closed does the following:
 
 - The tiers and rows above it do not move.
 - The other cards of its row, the card line, stay where they are. A
@@ -493,15 +496,20 @@ Opening a card does the following:
   card's line stays at the same place on screen. The view pans only by as much
   as that line moved, such as when a card closes above it or a relative opens
   above it, so the lines above and below it move instead. What then passes the
-  top or bottom of the canvas is left to the fit prompt. Closing the last open
-  card returns to the plain fit.
+  top or bottom of the canvas is left to the fit prompt.
 - The clicked card has the toolbar search's green border while it is open.
   The cards that open with it do not.
 - When the open cards then pass the canvas, the fit prompt appears in the
   canvas's bottom-left corner, as it does for any view that passes the
   canvas. The shared layout page describes it.
 
-The move takes 560 ms and eases out. Cards, region boxes, placeholders, and
+Closing the open card brings back the closed board, with the same rows, places, and
+zoom.
+
+The move takes 1500 ms, the same as
+[Fit to Screen with a card open](#fit-to-screen-with-a-card-open). It starts and ends
+softly, and the view moves in the same motion. A click or the wheel during the move
+ends it at once, and that click does nothing else. Cards, region boxes, placeholders, and
 rows slide and resize together. Rows of a closing card fade out over the first
 third. New regions and rows fade in over the last 40%, and the wiring and lit
 routes of the new state fade in over the last 30%. A wire, title, rule, or band
@@ -511,6 +519,49 @@ The toggle's chevron turns, and its disc darkens with the same motion. Nothing
 is blurred, so the board stays sharp for the whole move. Tier titles and
 dividers of the ingress table slide with it rather than fading. Under reduced
 motion, the change is immediate.
+
+### Fit to Screen with a card open
+
+An open card makes the board taller, so a fit has to zoom out, which leaves free
+width on the right. With a card open, Fit to Screen therefore also chooses again how
+many cards go on a line. That covers the lowest two tiers only, which are called the
+package. They are `Shared Transit Gateways` and `No Transit Gateway (VPCs Only)`.
+They are arranged together, with one number of cards per line, and stay two tiers
+with their own titles.
+
+- **The fixed line.** The card line of the open card keeps its cards and their
+  order, and the open card stays directly under it. When the open card is in an
+  upper tier, no line is fixed.
+- **The other lines.** The lines above the fixed line and the lines under it are
+  filled separately, so no card passes the fixed line. The alphabetic order stays.
+- **The number per line.** Every number from one card to all of them is tried, and
+  the one with the largest zoom after the fit wins. With an equal zoom, the fullest
+  lines win. A few cards are therefore never stretched into one long line.
+- **Under 3% gain.** No card moves, and the DX table does not either. The fit then
+  only moves the view.
+- **What stays.** The upper tiers keep their rows, and every tier keeps its left
+  edge. The board grows to the right only. The dark rules grow with it.
+- **The DX table.** When cards moved, the table goes to the canvas's right edge at
+  the new zoom. No card covers it.
+
+Opening another card while one is open is a new Fit to Screen, in the same click. A
+card on the fixed line moves no card to another line. A card on another line makes
+that line the fixed one, and the old one is filled again like the rest.
+
+With a card open, a fit also keeps the top of the board where the closed board has
+it. To do so the board may use 24px of the 45px margin at the bottom. On a canvas
+where that is not enough, the top sits a little higher.
+
+The cards, the wires, and the zoom slide together in one move of 1500 ms, slow
+enough to follow a card to its new place. Closing the card slides back in the same
+time. A click or the wheel ends this slide too, and under reduced motion everything
+is placed at once.
+
+A resized canvas fills the lines again for its new size. Isolate and the detailed
+view fit without any of this.
+
+The rule is in `providers/aws/packageFill.ts`, and the pairing of the wires for the
+slide is in `providers/aws/boardSlide.ts`.
 
 ### Isolate
 
@@ -531,6 +582,10 @@ canvas's bottom-left corner, left of the fit prompt.
   backbone runs on without a gap down to the last ingress line.
 - While isolated, a click on a card title neither opens nor closes a card.
   Hover, click lighting, the detail window, and the launch tab work as usual.
+- Isolate and Exit isolate are the same 1500 ms slide as
+  [Fit to Screen with a card open](#fit-to-screen-with-a-card-open). The kept cards,
+  both tables, and the wires slide and resize, and the other cards fade. A click or
+  the wheel on the map ends the slide. Exit isolate works before Isolate has finished.
 - The tile turns into Exit isolate, with the Return glyph. Exit isolate or
   Escape puts the whole board back with the same cards, the same places, and
   the same zoom and pan as before. There is no refit.
@@ -544,7 +599,8 @@ One card is open at a time, with the related cards it opens:
   cards on the shared transit-gateway tier. Those stay collapsed.
 
 Every related card opens, even several in one tier. Opening another card
-closes all of them, and opens that card with its own related cards. Closing
+closes all of them, and opens that card with its own related cards. It is also a new
+[Fit to Screen](#fit-to-screen-with-a-card-open). Closing
 the open card, or one it opened, closes all of them.
 
 Opening lights nothing. The open card owns the ingress table. When it is a
@@ -634,8 +690,9 @@ screen. The backbone vertical sits 2.2 units plus 152px from the canvas's left
 edge. A board narrower than the core table stays on that edge. The reserved
 left side stays clear of the board until a click draws the load-balancer card
 there, including its global region. Pan and zoom stay free after that. Fit uses
-the same framing. Resizing the window, or opening, closing, or dragging a side
-panel, lays the board out again and fits it. A later pan or zoom does not fit
+the same framing, and with a card open it may also
+[fill the lowest two tiers again](#fit-to-screen-with-a-card-open). Resizing the
+window, or opening, closing, or dragging a side panel, lays the board out again and fits it. A later pan or zoom does not fit
 again.
 
 A single click on a row keeps it selected. The row keeps its size, and its

@@ -2,6 +2,7 @@ import type { Core, NodeCollection, NodeSingular } from "cytoscape";
 
 import { DX_TABLE_LABELS } from "./directConnect";
 import { INGRESS_LABELS } from "./overviewWalk";
+import type { PackageFill } from "./packageFill";
 import { SECURITY_SLOT_CLASS, type SecurityFocus, type SecurityKind } from "./securityObjects";
 
 export const INGRESS_ROW_SEL = INGRESS_LABELS.map((label) => `.${label}`).join(", ");
@@ -114,9 +115,22 @@ export class SceneItem {
 
 type Part = "board" | "ingress";
 
+// Where a wire that this arrangement does not draw would be: on another wire.
+export interface WireFold {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export class BoardScene {
   board: SceneItem[] = [];
   ingress: SceneItem[] = [];
+  private folded: Record<Part, Map<string, WireFold>> = { board: new Map(), ingress: new Map() };
+  // The package's lines while Fit to Screen has filled them for an open card.
+  packageFill: PackageFill | null = null;
+  // Free canvas height above the closed board when it is fitted, in pixels.
+  closedTop = 0;
   // Where each board row meets the wires, and the core card each row sits in.
   // Kept here rather than as node data: a data write costs a style pass.
   readonly anchors = new Map<string, { borderX: number; midY: number; vx: number; lineY: number }>();
@@ -372,7 +386,16 @@ export class BoardScene {
   clear(part: Part): void {
     if (part === "board") this.board = [];
     else this.ingress = [];
+    this.folded = { ...this.folded, [part]: new Map() };
     this.touch();
+  }
+
+  fold(wireKey: string, x: number, y: number, w: number, h: number, part: Part = "board"): void {
+    this.folded[part].set(wireKey, { x, y, w, h });
+  }
+
+  folds(): ReadonlyMap<string, WireFold> {
+    return new Map([...this.folded.board, ...this.folded.ingress]);
   }
 
   add(

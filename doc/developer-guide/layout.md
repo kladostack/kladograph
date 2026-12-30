@@ -128,8 +128,9 @@ The left menu starts closed. It is a 56px column of icons on the left edge of
 the window, the same in both states, so no icon moves when a pane opens or
 closes. Its column never widens.
 
-The provider, layout, and filter icons are at the top. Shortcuts, documentation, and
-settings sit at the bottom, and each opens a window.
+The provider, layout, and filter icons are at the top. The Legend, shortcuts,
+documentation, and settings sit at the bottom, and each opens a window. The Legend's
+icon is there on the dynamic map only.
 
 An icon's pane opens as a card over the canvas, flush against the column, with
 its left border on the column's border. Its top is in line with the icon, moved
@@ -145,7 +146,7 @@ rest of the card closes it. That includes the canvas, the toolbar, the detail
 window, the icon column, and any icon in it. The canvas is never resized by
 the left menu.
 
-The detail window shows the current selection. It has three places.
+The detail window shows the current selection. It has four places.
 
 - **Docked.** This is the default. Its title bar fills the top-right corner
   of the screen, in line with the toolbar. Rolled up, the bar is 66px tall,
@@ -153,16 +154,18 @@ The detail window shows the current selection. It has three places.
   Rolled down, the bar is 44px, and the readout drops down from it over the
   canvas, flush with the right edge. So it never resizes the canvas or moves
   the map.
+- **Moved.** The reader dragged the docked window elsewhere on the canvas. See
+  [Moving the detail window](#moving-the-detail-window).
 - **Pinned.** This is the account tree only. The window is docked and always
   open, from the top of the screen to the bottom, with the same glass and
-  colours. It has no roll chevron and no expand button, and Escape passes
+  colours. It has no roll chevron, move icon, or expand button, and Escape passes
   through to the map. The tree ends at its left edge instead of running under
   it. Dragging its left edge still sets the width. The saved rolled choice is
   left as it was for the other views.
 - **Expanded.** The expand button moves the window to the middle of the
   screen, at the settings window's size, over a dimmed backdrop. It keeps the
   same glass, opacity, and text colours as docked. The same button, Escape,
-  or a click on the backdrop docks it again.
+  or a click on the backdrop puts it back where it was.
 
 The docked window is dark glass in both themes. It is translucent, 75% by
 default and 40% to 100% in Settings, General, with a light blur behind it. Its
@@ -192,10 +195,37 @@ An object under the docked window is reached in two ways.
 - Hold Alt. The window turns nearly invisible, and clicks pass through it to
   the map. A click selects as usual, and the window shows that object once Alt
   is let go. The hint at the bottom of the window says so.
-- Roll the window up to its title bar.
+- Roll the window up to its title bar, or move it away.
+
+#### Moving the detail window
+
+The move icon in the title bar, next to the expand button, is the only handle.
+
+- **Drag.** The window follows the pointer anywhere on the canvas. It never
+  leaves the canvas and never resizes it. A drag starts after 4px, so a shaky
+  click moves nothing.
+- **Return.** Once moved, the icon becomes a return arrow. A click on it puts the
+  window back in the corner. A drag from it moves the window again.
+- **Snap.** Let go within 3% of the canvas's width and height from the corner, and
+  the window goes back there. Its border turns orange while that would happen.
+- **Keyboard.** With the icon in focus, an arrow key moves the window 24px. Enter
+  returns it.
+- **Escape.** During a drag, it puts the window back where the drag began.
+
+A moved window stays where it is on a new selection, on a view switch, and after it
+was expanded. A reload docks it. A window low on the canvas moves up when it is
+rolled down, so there is room for the readout, and goes back when it is rolled up. A
+smaller browser window keeps it inside the canvas. The toolbar keeps the space of
+the docked title bar, so nothing in it shifts.
+
+A drag changes two CSS properties and nothing else, so the map is not drawn again.
+The rules are in `detailWindow.ts` and `usePanelMove.ts`.
+
+#### Icons and panes
 
 From top to bottom, the left menu's icons are cloud provider, layout, and
-filter, with documentation and settings at the bottom. A click on an icon opens its pane. While a
+filter, with the Legend, shortcuts, documentation, and settings at the bottom. A click
+on an icon opens its pane. While a
 pane is open, an icon click only closes it, and the next click opens the pane
 picked. A pane also folds a quarter second after the pointer leaves the menu,
 icons and card included, unless a list in the card is open.
@@ -263,7 +293,7 @@ hides is set by each provider's layout page.
 | Surface | Views | Width | Drag range | Closed |
 |---|---|---|---|---|
 | Left menu | Every view | 56px column, and panes are 288px cards over the canvas | none | 56px icon column |
-| Detail window | Dynamic map and account tree, not IPAM | 380px docked over the canvas. Pinned full height beside the account tree. The settings window's size when expanded, with the same glass | 300px to 720px docked | its title bar, never in the account tree |
+| Detail window | Dynamic map and account tree, not IPAM | 380px docked over the canvas, or moved to any place on it. Pinned full height beside the account tree. The settings window's size when expanded, with the same glass | 300px to 720px docked | its title bar, never in the account tree |
 
 While a custom filter is on, a Reset filter tile sits at the canvas's
 bottom-left corner. It is the same navy tile as the fit prompt, with a
@@ -375,7 +405,9 @@ whether by opening cards, a manual zoom or pan, or a layout change. The prompt
 is a 64px navy tile with the Fit icon only, and its tooltip reads "Fit to
 Screen". It is checked once the view has been still for a moment, not during a
 drag or a wheel zoom. A click on it, or Fit in the toolbar, fits the view, and
-the prompt goes. It stays while the drawing still passes the canvas, so other
+the prompt goes. In a provider's overview, a fit with a card open may also arrange
+cards again, as the [AWS layout](layout/aws.md#fit-to-screen-with-a-card-open)
+describes. The prompt stays while the drawing still passes the canvas, so other
 clicks and Escape leave it. It sits inside the canvas and never spills out. Its
 class is `fit-prompt`.
 
@@ -394,20 +426,27 @@ docked or expanded, and the modal starts below its rolled title bar.
 
 ### Map manual
 
-In the dynamic map only, the map manual, titled **Legend**, sits in the screen's bottom-right
-corner, flush with both edges. It has the detail window's glass and readout
-colours. Its title bar always shows, and it starts rolled down to that bar. A
-click on the title or the chevron rolls it up or down, and the choice is kept.
-The expand button opens it in the middle of the screen over the scrim, at the
-detail window's expanded size. The button docks it again. Escape docks an
-expanded manual and rolls up a docked one, when it is the panel opened or used
-last. Holding Alt
-makes it see-through, like the detail window. It takes no canvas space.
+In the dynamic map only, the map manual, titled **Legend**, opens from its icon in the
+left menu, above the shortcuts icon. The icon is dark with an orange glyph in both
+themes, so it stands out from the other icons. It turns solid orange while the
+manual is open.
+
+The manual opens beside the left menu, above the bottom-left tiles, and grows upwards
+to the toolbar. A longer manual scrolls. It has the detail window's glass and readout
+colours. It starts closed. The icon, the arrow in its title bar, or a click on the
+title closes it, and the choice is kept. The expand button opens it in the middle of
+the screen over the scrim, at the detail window's expanded size. The button docks it
+again. Escape docks an expanded manual and closes a docked one, when it is the panel
+opened or used last. Holding Alt makes it see-through, like the detail window. It
+takes no canvas space.
+
+A window that closes gives the focus back to its icon. The icon's tooltip shows on
+hover and on focus with Tab, never on that returned focus.
 
 It explains the map in sections, each with its own title:
 
-- Routes, which are the protected path, the connection, the physical wiring,
-  and the backbones.
+- Routes, which are the protected path, the connection, Direct Connect, the
+  physical wiring, and the backbones.
 - Traffic, which is the egress and ingress dashes. Egress runs left to right,
   and ingress right to left.
 - Objects, which is each icon and what it is.

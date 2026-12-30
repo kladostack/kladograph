@@ -83,10 +83,10 @@ Pick a view in the left menu under **Layout**. All three show the same data.
 | Part | Where | What it does |
 |---|---|---|
 | Toolbar | Top | Account search, **Show all**, collapse, fit, and the light or dark theme. On the right, the **Auto** or **Manual** switch with **Collect now**, a green label while the map syncs or the collector collects, and the **Notices** button that opens the status window |
-| Left menu | Left edge | Cloud provider, layout, and filters, with shortcuts, documentation, and settings at the bottom |
+| Left menu | Left edge | Cloud provider, layout, and filters, with the Legend, shortcuts, documentation, and settings at the bottom |
 | Canvas | Middle | The map |
-| Resource Detail | Top right | Everything about the selected object |
-| Legend | Bottom right, in the Dynamic map | What every line, colour, and object means |
+| Resource Detail | Top right, or where you drag it | Everything about the selected object |
+| Legend | Its icon in the left menu, in the Dynamic map | What every line, colour, and object means |
 
 ## Search and filters
 
@@ -133,7 +133,7 @@ are in this table.
 | Ctrl or Cmd and the mouse wheel, or a touchpad pinch | Zoom at the pointer |
 | Drag the empty canvas | Pan |
 | **Magnifier**, the first tile in the canvas's bottom-left corner | A round lens follows the pointer and shows the map larger. Hover and click work as usual on the object at its centre. Escape or the tile again turns it off |
-| Fit, in the toolbar | Show everything |
+| Fit, in the toolbar | Show everything. With a [card open](dynamic-map.md#open-a-card), it also arranges the lowest cards again to use the free width |
 | Alt, held | See and click through the Resource Detail window and the Legend |
 | Escape | Close the window or panel opened last, then the next one, then clear the selection |
 | 1, 2, or 3 | Open the Dynamic map, the Account tree, or IPAM |

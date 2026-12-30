@@ -62,7 +62,7 @@ account ids or addresses.
 
 For example, to see what depends on one location, hover its DX. The path lights
 from the VPN Gateways and Transit Gateways that use it to Customer Networks.
-After 3 seconds a green pulse runs along it. Customer Networks then shows how many
+After 3 seconds a pulse runs along it. Customer Networks then shows how many
 of the ranges that path reaches, such as `2 of 8`.
 
 Click a DX to list its connections, its virtual interfaces, and the networks
@@ -103,12 +103,23 @@ A card starts closed, with only the account's name. Click its title to open
 it. Its regions and objects show, together with the cards of related
 accounts. One card is open at a time.
 
+An open card makes the board taller, so part of it can pass the edge of the canvas.
+Click **Fit to Screen** to see everything. With a card open, it also puts more cards
+on each line of the two lowest tiers when that makes the map larger. The line of the
+open card stays as it is, and the other cards keep their alphabetic order.
+
+For example, open `core-prod` and click **Fit to Screen**. The cards slide to their
+new lines. Click the title of another card to open that one instead, and the map fits
+itself again. Click the title of the open card to close it, and the board returns to
+the way it was.
+
 While a card is open, the **Isolate open card** tile in the canvas's
 bottom-left corner keeps only that card and its related cards on the board.
 The board then fits the canvas, so everything on it is larger. Press Escape or
-click **Exit isolate** to get the whole board back exactly as it was.
+click **Exit isolate** to get the whole board back exactly as it was. The cards
+slide both ways, so you can follow them.
 
-![An open card with its Explore tab](images/open-card.png)
+![An open card after Fit to Screen, with its Explore tab](images/open-card.png)
 
 ### Hover and click
 
@@ -122,6 +133,12 @@ click **Exit isolate** to get the whole board back exactly as it was.
 The Resource Detail window, at the top right, lists every field of the selected
 object. Click its title to roll it up or down, expand it to the middle of the
 screen, or hold Alt to see through it.
+
+When the window covers something you need, drag it away by its move icon, next to the
+expand icon. It stays where you drop it while you click other objects. The icon is now
+a return arrow, and a click on it puts the window back in the corner. Dropping the
+window close to the corner does the same. With the keyboard, focus the icon and use the
+arrow keys.
 
 ![The Resource Detail window](images/detail-window.png)
 
@@ -141,7 +158,8 @@ lights. Every kind of line is also in the **Legend**.
 | Connection | Orange line | A direct relation between two objects on the hovered or clicked path |
 | Protected path | Orange line in a green glow | A route to or from an object protected by a WAF web ACL or AWS Shield |
 | VPC peering | Thick orange line | In the account view, a lit VPC peering, or a route to a peer VPC |
-| Direct Connect | Thick orange line with a green pulse | A lit path to your own networks. It is dashed when the map worked it out from addresses |
+| Direct Connect | Orange line in a purple band, with a pulse after 3 seconds. The pulse is blue in the light theme and green in the dark theme | A lit path to your own networks |
+| VPN over Direct Connect | The same line, dashed | A VPN Connection over a public virtual interface. AWS does not report it, so the map worked it out from addresses |
 | Egress | Blue moving arrows | On a click, traffic from a VPC or Subnet up to its Route Table |
 | Ingress | Green moving arrows | On a click, traffic from a Route Table down to a VPC or Subnet |
 | Physical wiring | Thin grey line, with a dot where two meet | Idle wiring, not lit |
@@ -153,8 +171,9 @@ in Settings, under General.
 
 ## Legend
 
-The **Legend**, at the bottom right, explains every line, colour, and object.
-Expand it to read it in the middle of the screen. The keys and mouse controls
+The **Legend** explains every line, colour, and object. Open it with its orange icon
+in the left menu, above the keyboard icon. The same icon or Escape closes it. Expand it
+to read it in the middle of the screen. The keys and mouse controls
 are in [Keyboard and mouse shortcuts](README.md#moving-around).
 
 ![Legend](images/map-manual.png)

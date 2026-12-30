@@ -115,6 +115,14 @@ export class MapCanvas {
       return null;`, { selector });
   }
 
+  /**
+   * True while the overview slides. The browser then moves Cytoscape's picture,
+   * so its surface has a transform. A click in a slide only ends it.
+   */
+  sliding(): Promise<boolean> {
+    return this.eval<boolean>("return !!cy.container().querySelector('canvas').parentElement.style.transform");
+  }
+
   async click(selector: string, which: "first" | "last" = "first"): Promise<string> {
     const p = await this.pointOf(selector, which);
     await this.page.mouse.click(p.x, p.y);
@@ -139,9 +147,11 @@ export async function openAccount(page: Page, name: string): Promise<void> {
 }
 
 export async function chooseLayout(page: Page, layout: "Dynamic map" | "Account tree" | "IPAM"): Promise<void> {
-  await page.getByRole("button", { name: "Layout" }).click();
+  await page.getByRole("button", { name: "Layout", exact: true }).click();
   await page.getByRole("radiogroup", { name: "Layout" }).getByText(layout, { exact: true }).click();
   await page.keyboard.press("Escape");
+  // Until it has folded away, a click on the icon would only close it.
+  await expect(page.getByRole("radiogroup", { name: "Layout" })).toHaveCount(0);
 }
 
 type Fixtures = { consoleErrors: string[] };

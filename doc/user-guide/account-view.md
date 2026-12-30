@@ -54,7 +54,7 @@ DXs, and Customer Networks. It holds only what this account reaches or owns.
 
 For example, to see which circuits a Subnet depends on, open its VPC and click the
 Subnet. The path lights from its Transit Gateway and VPN Gateways to Customer
-Networks. After 3 seconds a green pulse runs along it. Hover an object to see its
+Networks. After 3 seconds a pulse runs along it. Hover an object to see its
 account and region as a box around it.
 
 An open Resource Detail window covers part of the box. Roll the window up, or hold

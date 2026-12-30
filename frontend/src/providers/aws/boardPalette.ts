@@ -92,6 +92,12 @@ export interface BoardPalette {
   peerHighlight: string;
   // The same band over a lit Direct Connect path, in both views.
   dxHighlight: string;
+  // The pulse on that path, and its width either side of the orange. The dark
+  // board's is the protected sheath's green. On the light board green is too
+  // weak over the band, so it is blue and wider.
+  dxPulse: string;
+  dxPulseGlow: string;
+  dxPulsePad: number;
   peerHighlightAlpha: number;
   peerHighlightW: number;
   // Sheath width either side of the orange, model units, and its glow blur in
@@ -185,7 +191,10 @@ const LIGHT_BASE: BasePalette = {
   protectSheath: "#3DFF8F",
   protectGlow: "rgba(34, 230, 120, 0.55)",
   peerHighlight: "#8B5A2B",
-  dxHighlight: "#8B5A2B",
+  dxHighlight: "#A855F7",
+  dxPulse: "#1D4ED8",
+  dxPulseGlow: "rgba(37, 99, 235, 0.7)",
+  dxPulsePad: 5.5,
   peerHighlightAlpha: 0.55,
   peerHighlightW: 16,
   protectSheathPad: 3.5,
@@ -266,7 +275,10 @@ const DARK_BASE: BasePalette = {
   protectSheath: "#5CFFA3",
   protectGlow: "rgba(92, 255, 163, 0.85)",
   peerHighlight: "#A9743F",
-  dxHighlight: "#A9743F",
+  dxHighlight: "#A855F7",
+  dxPulse: "#5CFFA3",
+  dxPulseGlow: "rgba(92, 255, 163, 0.85)",
+  dxPulsePad: 6,
   peerHighlightAlpha: 0.55,
   peerHighlightW: 16,
   protectSheathPad: 6,
@@ -338,6 +350,13 @@ export function boardPalette(theme: Theme, colors: RouteColors = {}): BoardPalet
   const out: BoardPalette = { ...base };
   for (const [k, v] of Object.entries(colors) as [RouteColorKey, string | undefined][]) if (v) out[k] = v;
   // The sheath's glow follows a chosen sheath colour.
-  if (colors.protectSheath) out.protectGlow = withAlpha(colors.protectSheath, theme === "dark" ? 0.85 : 0.55);
+  if (colors.protectSheath) {
+    out.protectGlow = withAlpha(colors.protectSheath, theme === "dark" ? 0.85 : 0.55);
+    // So does a pulse that shares the sheath's colour.
+    if (base.dxPulse === base.protectSheath) {
+      out.dxPulse = colors.protectSheath;
+      out.dxPulseGlow = out.protectGlow;
+    }
+  }
   return out;
 }

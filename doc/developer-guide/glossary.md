@@ -27,12 +27,12 @@ Terms that only one cloud has are on that provider's page under
 | Empty map | What covers the main window while there is nothing to draw. It is a loading animation, or the reason the loading ended. | `EmptyMap.tsx`, `emptyMap.ts` |
 | Shortcuts window | Titled **Keyboard and mouse shortcuts** on the screen. The modal that lists keys and gestures, the view on screen first. | `ShortcutsModal.tsx`, `shortcuts.ts` |
 | Left menu | The left side panel, with the provider, layout, filter, shortcuts, documentation, and settings icons. | `SideMenu.tsx` |
-| Detail window | Titled **Resource Detail** on the screen. Shows the current selection. Also called the detailed menu. Docked, it is a dark-glass console readout over the canvas's top-right corner, and its title bar is always shown. Hold Alt to see and click through it, or roll it up. Expanded, it is centred at the settings window's size, with the same glass. A selection behind the rolled-up bar lights its edge and dots its chevron. | `InfoPanel.tsx`, `detail-window`, `is-docked`, `is-center` |
+| Detail window | Titled **Resource Detail** on the screen. Shows the current selection. Also called the detailed menu. Docked, it is a dark-glass console readout over the canvas's top-right corner, and its title bar is always shown. Hold Alt to see and click through it, roll it up, or drag it away by its move icon. Expanded, it is centred at the settings window's size, with the same glass. A selection behind the rolled-up bar lights its edge and dots its chevron. | `InfoPanel.tsx`, `usePanelMove.ts`, `detail-window`, `is-docked`, `is-moved`, `is-center` |
 | Icon column | The 56px strip of icons on the left menu's window edge. A closed menu is only this column. | `menu-icons` |
 | Pane | The card an icon of the left menu opens over the canvas. | |
 | Seam | A panel's inner edge, against the canvas. Dragging it sets the panel width. | `usePanelDrag.ts` |
 | Canvas | The middle rectangle between the two panels, from under the toolbar to the bottom of the window. The drawing lives here. | `graph-container` in the dynamic view, `x-view` in the explorer |
-| Fit | Zooming so every visible object is on the canvas. It runs on load, refresh, Fit, and canvas resize. | `fit()` |
+| Fit | Zooming so every visible object is on the canvas. It runs on load, refresh, Fit, and canvas resize. On the overview with a card open, it may also arrange the package again. | `fit()` |
 | Filter pane | The left menu pane with one checkbox group per filter category. | `FilterPane` in `SideMenu.tsx` |
 | Flyout | A left menu pane. It is a card over the canvas next to its icon, as tall as its fields, and its icon is drawn as the card's tab. | `menu-flyout`, `is-attached` |
 | Filter group | One category in the Filter pane, with a folding header, a checkbox, and its tags. | `fgroup` |
@@ -69,7 +69,7 @@ Terms that only one cloud has are on that provider's page under
 | Explorer | The plain-DOM component behind the account tree and IPAM views. It has no icons. | `ExplorerView.tsx` |
 | Account tree | The view of one account at a time, picked on the account wheel, down to its subnets. | `ExplorerView.tsx` with `space="tree"`, mode `static` |
 | IPAM view | Its own view, with address pools, VPC ranges, and free space. It has no detail window and no map manual. | `IpamView.tsx`, mode `ipam` |
-| Pinned detail window | The detail window in the account tree. It is always open and full height, with no roll or expand, and the tree ends at its edge. | `InfoPanel` `pinned`, `is-pinned` |
+| Pinned detail window | The detail window in the account tree. It is always open and full height, with no roll, move, or expand, and the tree ends at its edge. | `InfoPanel` `pinned`, `is-pinned` |
 | Overview | The dynamic view with no account open, drawn as the board. | chipset board |
 | Account view | The dynamic view opened from the launch tab or the search. It shows one account from its gateways down to its subnets, on the detailed view grid. | `layoutAccountView` |
 | Drill-down | Opening a backbone object from the overview, with the launch tab or the search. Inside the account view, the toggles open a transit gateway or a container. | |
@@ -98,6 +98,8 @@ Terms that only one cloud has are on that provider's page under
 | Toggle | The round double-chevron button at the right end of a title strip. Down on light violet means collapsed. Up on solid violet means open. | `cgw-toggle` |
 | Launch tab | The `Explore` handle attached outside an open card's right edge, starting where its title strip ends, on the backbone tiers only. It opens the account's detailed view, and is never on a collapsed card. | `cgw-launch` |
 | Card line | The other cards of an open card's row. They stay in place, and the open card takes the line directly under them. | `CgwLine` |
+| Package | The lowest two tiers of the core table, whose lines Fit to Screen fills again together while a card is open. | `PACKAGE_TIERS`, `packageFill.ts` |
+| Fixed line | The card line of the open card while the package is filled again. It keeps its cards, and no card passes it. | `PackageFill.fixed` |
 | Placeholder | The slot in a card line where the open card sat. It is a step darker than the canvas, with a dashed outline. | `cgw-slot` |
 | Expander | A bullet in the middle of an open card's placeholder, and a straight line from it to the open card's edge, in the open card's border colour. | `cgw-expander`, `cgw-expander-dot` |
 | Parked row | A row that is tucked into a collapsed card, or not revealed on the ingress table. It stays in the graph but waits off-canvas, transparent. | `PARKED`, `card-tucked`, `lr-off` |
@@ -141,7 +143,7 @@ Terms that only one cloud has are on that provider's page under
 | Card colour rule | Per level and tier, whether an account or region card darkens on hover, and keeps that colour after a click. | `GlobalViewCardColorRule` |
 | Protected route rule | Per level, tier, and event, whether a hover or a click lights the start objects' protected routes and protection rings, and whether a hover shows them over a held click. | `GlobalViewProtectedRouteRule` |
 | Region route | The route an ingress region card lights as a whole. It runs out of the card along its top-right object's lead, to the backbone objects of the revealing tier. | `ingressRegionRouteId` |
-| Map manual | Titled **Legend** on the screen. The window in the screen's bottom-right corner, on the dynamic map only, that explains routes, traffic, and objects. It rolls up and down and expands like the detail window. | `MapManual`, `mapManual.ts` |
+| Map manual | Titled **Legend** on the screen. The window that explains routes, traffic, and objects, on the dynamic map only. Its icon in the left menu opens and closes it beside the menu, and it expands like the detail window. | `MapManual`, `mapManual.ts` |
 | Held lit | What a click lit. It stays after the pointer leaves, until Escape, another click, or a click outside when the card lit rule says so. | `heldLitRef` |
 
 ### Wiring

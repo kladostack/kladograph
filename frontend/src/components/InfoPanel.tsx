@@ -1,10 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { getColor, getIconPath } from "../providers/aws/icons";
 import type { GraphNode } from "../types";
 import type { Selection } from "./TopologyGraph";
 import { usePanelDrag } from "./usePanelDrag";
+import { usePanelMove } from "./usePanelMove";
+import { MoveGlyph, PutBackGlyph } from "./glyphs";
 import { useRailTip } from "./panelChrome";
-import { DETAIL_DOCK_W, initialDetailRolled, saveDetailRolled } from "../detailWindow";
+import {
+  DETAIL_DOCK_W,
+  DETAIL_OPEN_MIN_H,
+  DETAIL_ROLLED_H,
+  MENU_COLUMN_W,
+  initialDetailRolled,
+  saveDetailRolled,
+  type DetailPlace,
+} from "../detailWindow";
 import { aclKind, type NetworkAcl } from "../providers/aws/networkAcl";
 import type { SecurityKind } from "../providers/aws/securityObjects";
 import { useEscapeLayer } from "./useEscapeLayer";
@@ -68,9 +78,11 @@ const ADDRESS_SCALARS = ["publicIp", "privateIp", "isPrimary"];
 // Expand moves it to the middle of the screen at the settings window's size,
 // opaque and in the theme's own colours. An object under the docked window is
 // reached by holding Alt (see-through, clicks pass to the map) or by rolling
-// the window up.
+// the window up, or by moving the window with the move icon.
 export default function InfoPanel({ selection, paused = false, raised = false, pinned = false, networkAcl, securityGroupCount, onOpenSecurity }: Props) {
-  const drag = usePanelDrag(DETAIL_DOCK_W, 300, 720, "west");
+  const ref = useRef<HTMLElement>(null);
+  // Its left edge stops at the left menu, also once the window was moved.
+  const drag = usePanelDrag(DETAIL_DOCK_W, 300, 720, "west", () => (ref.current?.getBoundingClientRect().right ?? Infinity) - MENU_COLUMN_W);
   const tip = useRailTip("below");
   const [peek, setPeek] = useState(false);
   const [rolled, setRolled] = useState(initialDetailRolled);
@@ -79,12 +91,23 @@ export default function InfoPanel({ selection, paused = false, raised = false, p
   useEffect(() => {
     if (pinned) setCenter(false);
   }, [pinned]);
+  const need = rolled ? DETAIL_ROLLED_H : DETAIL_OPEN_MIN_H;
+  const move = usePanelMove(ref, { enabled: !center && !pinned, need, inset: MENU_COLUMN_W });
+  const place = center || pinned ? null : move.place;
+  // The tip belongs to the icon's old spot.
+  const clearTip = tip.clear;
+  const { moving } = move;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => clearTip(), [moving]);
+  const moved = move.place !== null;
 
   // The toolbar ends where the docked title bar starts. Kept while expanded,
-  // so the toolbar does not shift.
+  // so the toolbar does not shift. Moved, the corner stays free for its return.
   useEffect(() => {
-    document.documentElement.style.setProperty("--detail-dock-w", `${drag.width}px`);
-  }, [drag.width]);
+    const root = document.documentElement.style;
+    if (place && root.getPropertyValue("--detail-dock-w")) return;
+    root.setProperty("--detail-dock-w", `${drag.width}px`);
+  }, [drag.width, place]);
   // A view with no detail window (IPAM) gets the toolbar's full width back.
   useEffect(
     () => () => {
@@ -158,6 +181,8 @@ export default function InfoPanel({ selection, paused = false, raised = false, p
       : selection.data.type;
   const showBody = pinned || center || !rolled;
   const classes = ["detail-window", center ? "is-center" : "is-docked"];
+  if (place) classes.push("is-moved");
+  if (moving) classes.push("is-moving");
   if (peek) classes.push("is-peek");
   if (pinned) classes.push("is-pinned");
   if (raised) classes.push("is-raised");
@@ -168,8 +193,9 @@ export default function InfoPanel({ selection, paused = false, raised = false, p
 
   const window_ = (
     <aside
+      ref={ref}
       className={classes.join(" ")}
-      style={center ? undefined : { width: drag.width }}
+      style={center ? undefined : { width: drag.width, ...(place && placeStyle(place, need, drag.width)) }}
       aria-label="Resource Detail"
       onPointerDown={raise}
     >
@@ -207,16 +233,35 @@ export default function InfoPanel({ selection, paused = false, raised = false, p
             )}
           </span>
         </button>
+        {!center && !pinned && (
+          <button
+            type="button"
+            className="detail-window-btn detail-window-move"
+            aria-label={moved ? "Return to the corner" : "Move with a drag or the arrow keys"}
+            {...move.handle}
+            onPointerDown={(e) => {
+              tip.clear();
+              move.handle.onPointerDown(e);
+            }}
+            onClick={() => {
+              tip.clear();
+              move.handle.onClick();
+            }}
+            {...tip.bind(moved ? "Return" : "Move", moved ? "Back to the corner. Drag to move it again" : "Drag from here, or use the arrow keys")}
+          >
+            {moved ? <PutBackGlyph /> : <MoveGlyph />}
+          </button>
+        )}
         {!pinned && (
         <button
           type="button"
           className="detail-window-btn"
-          aria-label={center ? "Dock to the corner" : "Expand to the middle of the screen"}
+          aria-label={center ? (moved ? "Dock where it was" : "Dock to the corner") : "Expand to the middle of the screen"}
           onClick={() => {
             tip.clear();
             setCenter((v) => !v);
           }}
-          {...tip.bind(center ? "Dock" : "Expand", center ? "Back to the corner (Esc)" : "Opens in the middle of the screen")}
+          {...tip.bind(center ? "Dock" : "Expand", center ? (moved ? "Back to where it was (Esc)" : "Back to the corner (Esc)") : "Opens in the middle of the screen")}
         >
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <path
@@ -269,7 +314,7 @@ export default function InfoPanel({ selection, paused = false, raised = false, p
         </div>
       )}
       {showBody && !center && <div className="detail-window-hint">Hold Alt to see and click through</div>}
-      {tip.node}
+      {!moving && tip.node}
     </aside>
   );
   if (!center) return window_;
@@ -279,6 +324,18 @@ export default function InfoPanel({ selection, paused = false, raised = false, p
       {window_}
     </>
   );
+}
+
+// A moved window's place, for the stylesheet, which keeps it inside the canvas
+// when the browser window or the readout changes size.
+function placeStyle(place: DetailPlace, need: number, width: number) {
+  return {
+    "--at-right": `${place.right}px`,
+    "--at-top": `${place.top}px`,
+    "--need": `${need}px`,
+    "--w": `${width}px`,
+    "--menu-w": `${MENU_COLUMN_W}px`,
+  } as CSSProperties;
 }
 
 // The selected object's icon, or its label's initial on its colour when the
