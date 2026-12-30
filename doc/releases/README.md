@@ -17,7 +17,7 @@ Downloads and the full change list of every release are on the
 
 | Version | Date | Notes |
 |---|---|---|
-| 0.7.0 | Not released yet | [Direct Connect, as a preview](0.7.0.md) |
+| 0.7.0 | 2026-12-30 | [Direct Connect, as a preview](0.7.0.md) |
 | 0.6.0 | 2026-12-29 | [A note when only one account is collected](0.6.0.md) |
 | 0.5.0 | 2026-12-28 | [Network ACLs and Security Groups](0.5.0.md) |
 | 0.1.0 | 2026-12-17 | [First public release](0.1.0.md) |
