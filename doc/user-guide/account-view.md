@@ -8,7 +8,7 @@ objects are grouped by account and region.
 
 ![A tour of the account view](images/account-view-demo.webp)
 
-*To pause or go back, [open it as a video](https://github.com/user-attachments/assets/8fc11d27-a3c5-4e9c-b214-96298c818ee5).*
+*To pause or go back, [open it as a video](https://kladograph.kladostack.com/media/account.mp4).*
 
 ## Open the view
 
@@ -16,7 +16,7 @@ On the overview, open a card of a Transit Gateway tier and click its
 **Explore** tab, or pick the account in the toolbar search. **Show all**
 returns to the overview.
 
-![The account view](images/account-view.png)
+![The account view of core-prod, with one Transit Gateway open](images/account-view.png)
 
 ## Transit Gateways, VPCs, and traffic
 
@@ -33,9 +33,9 @@ the far right of the VPC row, in a box for its account and a box for its
 region. It cannot be opened. Hover it to see whose it is. Click it to see its
 account first in the Resource Detail window and to light its peerings.
 
-![A Route Table's traffic](images/route-table-traffic.png)
+![A selected Route Table, with the traffic of its VPCs and its routes in the Resource Detail window](images/route-table-traffic.png)
 
-![An open VPC with its Subnets](images/open-vpc.png)
+![An open VPC, with one of its Subnets selected](images/open-vpc.png)
 
 ## Network ACLs and Security Groups
 
@@ -57,9 +57,20 @@ Subnet. The path lights from its Transit Gateway and VPN Gateways to Customer
 Networks. After 3 seconds a pulse runs along it. Hover an object to see its
 account and region as a box around it.
 
-An open Resource Detail window covers part of the box. Roll the window up, or hold
-Alt to see through it. The [known limits](dynamic-map.md#known-limits) are the same as
-on the overview.
+An open Resource Detail window covers part of the box. Roll the window up, drag it
+away by its move icon, or hold Alt to see through it. The
+[known limits](dynamic-map.md#known-limits) are the same as on the overview.
+
+### A VPN over Direct Connect
+
+A VPN Connection can run over a public virtual interface of a circuit. That part of its
+path is a dashed line, because the map worked it out from addresses.
+
+![The Customer Gateway dc-prague-cgw selected, with a dashed path to the DX EqHH2](images/direct-connect-vpn.png)
+
+For example, click the Customer Gateway `dc-prague-cgw`. Its VPN Gateway lights, and
+the path goes on to the DX `EqHH2`, with a dashed line on the way. It passes no DXGW,
+because a public virtual interface does not use one.
 
 ## The ingress column
 
@@ -77,7 +88,7 @@ right of the row and never move. The **Account view** tab shows every ingress
 object of the account over all its VPCs. The **Magnifier** tile works here
 too.
 
-![The ingress map](images/ingress-map.png)
+![The ingress map of the Load Balancers, with one selected and its path lit down to three Subnets](images/ingress-map.png)
 
 ## What the lines mean
 

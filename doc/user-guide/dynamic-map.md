@@ -12,9 +12,9 @@ each account is a card in it.
 
 ![A tour of the overview](images/overview-demo.webp)
 
-*To pause or go back, [open it as a video](https://github.com/user-attachments/assets/c75f0900-45d6-4f91-86c3-d096a2ee4611).*
+*To pause or go back, [open it as a video](https://kladograph.kladostack.com/media/global.mp4).*
 
-![The overview](images/overview.png)
+![The overview with every card closed, and the Direct Connect table on the right](images/overview.png)
 
 | Tier | Holds |
 |---|---|
@@ -46,7 +46,7 @@ table is not there when none of your accounts do, when the collector's role
 [may not read it](../install/aws-access.md#without-the-permissions), or when its
 collection is [turned off](../install/aws-access.md#turn-it-off).
 
-![The path of one circuit, lit from the VPN Gateways to Customer Networks](images/direct-connect.png)
+![The DX EqDB1 selected, with its path lit from three VPN Gateways cards to Customer Networks](images/direct-connect.png)
 
 | Column | Holds |
 |---|---|
@@ -57,7 +57,7 @@ collection is [turned off](../install/aws-access.md#turn-it-off).
 For example, to see what depends on one location, hover its DX. The path lights
 from the VPN Gateways and Transit Gateways that use it to Customer Networks.
 After 3 seconds a pulse runs along it. Customer Networks then shows how many
-of the ranges that path reaches, such as `2 of 8`.
+of the ranges that path reaches. In the picture, `EqDB1` reaches `6 of 15`.
 
 Click a DX to list its connections, its virtual interfaces, and the networks
 behind it in the Resource Detail window. AWS does not report those networks with
@@ -65,10 +65,16 @@ Direct Connect, so the map reads them from your routes. A range marked
 `may come through the VPN` belongs to a VPN Gateway that also has a VPN
 Connection, and AWS does not say which of the two brings it.
 
+![The Resource Detail window of the DX EqFR5](images/direct-connect-detail.png)
+
+In the picture, `EqFR5` has two circuits in one LAG. Its two virtual interfaces lead to
+two Direct Connect Gateways, and both have BGP up. The network behind it is
+`192.168.240.0/21`.
+
 A dashed DX named by its id belongs to an account that is not collected, or the
 collector's role may not read it. A dashed line is a VPN Connection that runs over
 a public virtual interface. The map works that out from the address of the Customer
-Gateway.
+Gateway. The account view has [an example](account-view.md#a-vpn-over-direct-connect).
 
 An account's own page shows the same table for the circuits that its gateways
 reach, as described in [Account view](account-view.md#direct-connect).
@@ -117,7 +123,7 @@ The board then fits the canvas, so everything on it is larger. Press Escape or
 click **Exit isolate** to get the whole board back exactly as it was. The cards
 slide both ways, so you can follow them.
 
-![An open card after Fit to Screen, with its Explore tab](images/open-card.png)
+![The open card of core-prod after Fit to Screen, with its related cards and its Explore tab](images/open-card.png)
 
 ### Hover and click
 
@@ -126,11 +132,13 @@ slide both ways, so you can follow them.
 - **Click** an object to keep its path lit and fill the Resource Detail window. Click
   empty canvas or press Escape to clear it.
 
-![A lit path on hover](images/hover-path.png)
+![The lit path of a hovered Transit Gateway, on an isolated board](images/hover-path.png)
 
 The Resource Detail window, at the top right, lists every field of the selected
 object. Click its title to roll it up or down, expand it to the middle of the
 screen, or hold Alt to see through it.
+
+![The Resource Detail window of a Transit Gateway, in its corner](images/detail-window.png)
 
 When the window covers something you need, drag it away by its move icon, next to the
 expand icon. It stays where you drop it while you click other objects. The icon is now
@@ -138,7 +146,7 @@ a return arrow, and a click on it puts the window back in the corner. Dropping t
 window close to the corner does the same. With the keyboard, focus the icon and use the
 arrow keys.
 
-![The Resource Detail window](images/detail-window.png)
+![The Resource Detail window moved away from the corner, with the return arrow](images/detail-window-moved.png)
 
 ### Explore an account
 
@@ -174,4 +182,4 @@ in the left menu, above the keyboard icon. The same icon or Escape closes it. Ex
 to read it in the middle of the screen. The keys and mouse controls
 are in [Keyboard and mouse shortcuts](README.md#moving-around).
 
-![Legend](images/map-manual.png)
+![The Legend, open beside the left menu](images/map-manual.png)

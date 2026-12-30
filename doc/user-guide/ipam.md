@@ -6,14 +6,14 @@ modes, picked at the top.
 
 ![A tour of IPAM](images/ipam-demo.webp)
 
-*To pause or go back, [open it as a video](https://github.com/user-attachments/assets/4b4fc4c3-31b7-48c7-88c8-4c4ffed1e288).*
+*To pause or go back, [open it as a video](https://kladograph.kladostack.com/media/ipam.mp4).*
 
 ## Account mode
 
 Account mode lists your address pools, each with how much is used and its
 largest free block. Open a pool to see each account's share, then each VPC.
 
-![IPAM Account mode](images/ipam-account.png)
+![Account mode, with the VPCs of core-prod on the left and the address map on the right](images/ipam-account.png)
 
 - **Address pools.** By default these are the three private ranges of
   RFC 1918. **Edit pools** sets your own, which everyone shares.
@@ -28,7 +28,7 @@ largest free block. Open a pool to see each account's share, then each VPC.
 IP mode lists every range of one pool in address order. That is VPC ranges,
 their Subnets, the free blocks between them, and reservations.
 
-![IPAM IP mode](images/ipam-ip.png)
+![IP mode, with one VPC range open to its Subnets, a reservation, and free blocks](images/ipam-ip.png)
 
 - The **Kind** buttons show or hide VPC ranges, Subnets, free blocks, and
   reservations. Each shows its count.
@@ -43,7 +43,7 @@ which is a new account, a new VPC, a secondary range for a VPC, or a new
 Subnet. Then pick the account, the VPC, and the size. The suggestion follows
 the blocks of the same kind, and otherwise takes the first free block.
 
-![IPAM Suggestion mode](images/ipam-suggestion.png)
+![Suggestion mode, with a free range for a new public Subnet](images/ipam-suggestion.png)
 
 You can reserve a suggested block with a note, so it is not suggested again.
 A reservation is removed by itself once a collection finds any of its

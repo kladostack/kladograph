@@ -11,7 +11,7 @@ Tables, VPCs, subnets, gateways, peerings, VPN, Direct Connect, Load Balancers,
 API Gateways, CloudFront, WAF, Shield, Network ACLs, and Security Groups. It only
 reads from AWS.
 
-[![The account view, with a VPC opened to show its traffic and its ingress map](doc/user-guide/images/account-view-demo.webp)](doc/user-guide/account-view.md)
+[![The account view, with a VPC opened to show its traffic, its Direct Connect path, its Network ACL, its Security Groups, and its ingress map](doc/user-guide/images/account-view-demo.webp)](doc/user-guide/account-view.md)
 
 *The account view, with sample data. The [user guide](doc/user-guide/README.md) has videos of every view.*
 
