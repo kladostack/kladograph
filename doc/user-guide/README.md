@@ -44,7 +44,8 @@ The collector reads these AWS resources in every listed account and region:
 - CloudFront distributions
 - WAF web ACLs and what they protect
 - AWS Shield protections
-- Direct Connect circuits, their Gateways, and the networks behind them
+- Direct Connect circuits, their Gateways, and the networks behind them, as a
+  [preview](dynamic-map.md#direct-connect)
 - Network ACLs and Security Groups with their rules, only when
   [turned on](security-rules.md#turn-it-on)
 

@@ -77,7 +77,8 @@ collector:
   securityRules: false
   # -- Collect Direct Connect circuits, virtual interfaces, and gateways.
   # With `false` none of its calls is made, and the map has no Direct Connect
-  # table. Turned off, the next collection of each account removes them.
+  # table. Turned off, the next collection removes them for every account.
+  # The permissions are optional, and without them the map shows a notice.
   directConnect: true
   # -- Collector container resources.
   resources: {}

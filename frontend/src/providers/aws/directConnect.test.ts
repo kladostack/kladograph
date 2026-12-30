@@ -109,3 +109,28 @@ test("DXs of one account and region stand together", () => {
   const row = (id: string, account: string, region: string) => ({ id, kind: "DirectConnect", account, region, name: id });
   assert.deepEqual(sortDxs([row("c", "b", "r1"), row("b", "a", "r2"), row("a", "a", "r1")]).map((r) => r.id), ["a", "b", "c"]);
 });
+
+test("a VPN over a transit interface adds its ranges to the gateway its attachment names", () => {
+  const nodes = [
+    n("gw1", "DirectConnectGateway", { directConnectGatewayId: "gw1", name: "one", accountId: A }),
+    n("gw2", "DirectConnectGateway", { directConnectGatewayId: "gw2", name: "two", accountId: A }),
+    n("tgw", "TransitGateway"),
+    n("att", "TransitGatewayAttachment", { resourceId: "gw2" }),
+    n("cgw", "CustomerGateway"),
+    n("vpn", "VpnConnection", { vpnId: "vpn", name: "private-vpn", transportAttachmentId: "att", vpnRoutes: ["10.9.0.0/16 available"] }),
+    n("rt", "TgwRouteTable", { routes: ["10.8.0.0/16 GW:vpn"] }),
+  ];
+  const edges = [e("gw1", "tgw", "ASSOCIATES_WITH"), e("gw2", "tgw", "ASSOCIATES_WITH"), e("vpn", "cgw", "USES"), e("tgw", "rt", "HAS_ROUTE_TABLE")];
+  const m = build(nodes, edges, [["tgw", "vpn"]]);
+  assert.deepEqual(link(m, "gw1", "tgw")!.networks, []);
+  assert.deepEqual(link(m, "gw2", "tgw")!.networks.map((x) => x.cidr), ["10.8.0.0/16", "10.9.0.0/16"]);
+  assert.deepEqual(m.gatewayDetails.get("cgw")!.directConnect, ["VPN private-vpn runs over two"]);
+});
+
+test("a gateway nobody may read says so, and keeps its link", () => {
+  const m = build([n("gw", "DirectConnectGateway", { directConnectGatewayId: "gw" }), n("tgw", "TransitGateway")], [e("gw", "tgw", "ASSOCIATES_WITH")]);
+  const p = m.objects.find((o) => o.id === "gw")!.properties;
+  assert.deepEqual([p.name, p.accountAlias], ["gw", "Account not known"]);
+  assert.match(String(p.note), /Only this gateway's id is known/);
+  assert.ok(link(m, "gw", "tgw"));
+});

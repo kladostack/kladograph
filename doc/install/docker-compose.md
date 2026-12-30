@@ -103,7 +103,7 @@ Set these in the shell, or in a `.env` file next to `docker-compose.yaml`:
 | `AWS_ROLE_NAME` | `NetworkMapReadOnly` | Server mode. The read-only role assumed in every account. Set it empty to read only the account of the collector's own role. |
 | `SCAN_INTERVAL_SECONDS` | `10800` | Seconds between collections. `0` means manual, so the collector waits for **Collect now** in the map. |
 | `COLLECT_SECURITY_RULES` | `false` | `true` also collects Network ACLs and Security Groups with their rules. It needs [more permissions](aws-access.md#network-acls-and-security-groups). |
-| `COLLECT_DIRECT_CONNECT` | `true` | `false` leaves Direct Connect out of the collection and the map. |
+| `COLLECT_DIRECT_CONNECT` | `true` | `false` leaves Direct Connect out of the collection and the map. Its [permissions](aws-access.md#direct-connect) are optional. |
 | `KLADOGRAPH_VERSION` | `latest` | The release to run, for both images. `dev` with `--build` builds from the checkout. |
 | `KLADOGRAPH_REGISTRY` | `ghcr.io/kladostack` | Where both images are pulled from. Set it to your registry mirror or proxy. |
 
@@ -118,6 +118,13 @@ Several regions and a pinned release, in a `.env` file:
 KLADOGRAPH_VERSION=<version>
 AWS_REGIONS=eu-central-1,us-east-1
 SCAN_INTERVAL_SECONDS=900
+```
+
+Without Direct Connect, in the same file. The next collection removes what was
+stored of it:
+
+```bash
+COLLECT_DIRECT_CONNECT=false
 ```
 
 To read what the collector stores before the map shows it, run the review

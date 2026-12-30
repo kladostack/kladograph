@@ -129,7 +129,7 @@ Hover and click are the same, unless a cell gives both as hover / click.
 | Account, collapsed | the core gateway tiers | clear / keep |
 | Account, collapsed | MasterTGW | master / keep |
 | Account, collapsed | SharedTGW, VpcOnly | shared / keep |
-| Account, open | the five core tiers | clear / keep. Leaving a region or object for the card's body gives the card's full table back |
+| Account, open | the five core tiers and the DX table | clear / keep. Leaving a region or object for the card's body gives the card's full table back |
 | Every ingress account card | every tier | keep |
 
 A table revealed as shared lights its ingress routes down to that account's
