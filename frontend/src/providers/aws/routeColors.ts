@@ -1,5 +1,5 @@
 // Route colours a reader may change in Settings > General: the traffic
-// arrows, the VPC peering highlight and the protected route's sheath. Saved
+// arrows, the VPC peering and Direct Connect highlights and the protected route's sheath. Saved
 // in this browser; a colour left unset keeps the theme's own.
 
 import type { RouteColorKey, RouteColors } from "./boardPalette";
@@ -14,6 +14,7 @@ export const ROUTE_COLOR_ROWS: readonly RouteColorRow[] = [
   { key: "flowEgress", name: "Egress traffic", hint: "Arrows from a VPC or subnet up to its route table." },
   { key: "flowIngress", name: "Ingress traffic", hint: "Arrows from a route table down to a VPC or subnet." },
   { key: "peerHighlight", name: "VPC peering", hint: "The highlight over a lit VPC peering route." },
+  { key: "dxHighlight", name: "Direct Connect", hint: "The highlight over a lit Direct Connect path." },
   { key: "protectSheath", name: "Protected route", hint: "The glowing sheath around a protected route." },
 ];
 

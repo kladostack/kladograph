@@ -196,7 +196,7 @@ test("every second tier lies on a band that meets its neighbours", () => {
 });
 
 test("an object with no region gets no region rectangle", () => {
-  const plan = planAccountBoard([obj("dxgw", "Direct Connect Gateways", { region: "" })], 4, M, AT);
+  const plan = planAccountBoard([obj("cgw", CGW, { region: "" })], 4, M, AT);
   assert.equal(groups(plan.items, GROUP_ACCOUNT_CLASS).length, 1);
   assert.equal(groups(plan.items, GROUP_REGION_CLASS).length, 0);
 });
@@ -222,7 +222,7 @@ test("the toggle sits under the name of expandable transit gateways only, and th
 });
 
 test("each plate connects down to its row line, which crosses the backbone", () => {
-  const plan = planAccountBoard(["a", "b", "c"].map((id) => obj(id, "Direct Connects")), 6, M, AT);
+  const plan = planAccountBoard(["a", "b", "c"].map((id) => obj(id, CGW)), 6, M, AT);
   const lineY = plan.spineY1;
   for (const id of ["a", "b", "c"]) {
     const plate = plan.items.find((i) => i.cls === "acct-plate" && i.data.owner === id)!;

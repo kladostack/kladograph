@@ -27,8 +27,10 @@ import {
   type DetailTierId,
   type RouteLit,
   type TierFlow,
+  DX_TIERS,
   type TierId,
 } from "./litRules";
+import { DX_LINK, dxLinkKey, dxPublicKey, NETWORKS_ID } from "./directConnect";
 import type { OverviewLink, OverviewNode } from "./overviewWalk";
 
 const BOARD_LINK_KINDS = new Set(["own", "edge", "external"]);
@@ -54,6 +56,62 @@ function inTiers(n: OverviewNode, tiers: readonly TierId[]): boolean {
   const tier = nodeTier(n);
   if (tier) return tiers.includes(tier);
   return !!n.leftReserve && tiers.some((t) => INGRESS_TIERS.includes(t));
+}
+
+export type DxWalkLink = { source: string; target: string; carries?: readonly string[] };
+export type DxWalkStart = { id: string; as: "gateway" | "object" | "customer" };
+
+// The Direct Connect paths of some starts, one way at a time, so a path never
+// spreads sideways to a neighbour's circuits. Links point from the customer's
+// side to the cloud's. A gateway climbs to Customer Networks. An object of the
+// DX table goes both ways. A customer gateway starts at the circuits its VPN
+// runs over. `keys` are the lit links, `gateways` the ends reached from above.
+export function dxWalk(
+  starts: readonly DxWalkStart[],
+  links: readonly DxWalkLink[],
+): { ids: Set<string>; keys: Set<string>; gateways: Set<string>; customers: [string, string][] } {
+  const ids = new Set<string>();
+  const keys = new Set<string>();
+  const gateways = new Set<string>();
+  const customers: [string, string][] = [];
+  // The circuits hang under Customer Networks. A gateway is where links end.
+  const above = new Set(links.filter((l) => l.source === NETWORKS_ID).map((l) => l.target));
+  const sources = new Set(links.map((l) => l.source));
+  const isGateway = (id: string) => !above.has(id) && !sources.has(id);
+  const climb = (id: string, dir: "up" | "down", seen: Set<string>) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    for (const l of links) {
+      if ((dir === "up" ? l.target : l.source) !== id) continue;
+      const next = dir === "up" ? l.source : l.target;
+      keys.add(dxLinkKey(l));
+      ids.add(next);
+      if (dir === "down") {
+        for (const cgw of l.carries ?? []) customers.push([cgw, next]);
+        if (isGateway(next)) gateways.add(next);
+      }
+      climb(next, dir, seen);
+    }
+  };
+  const up = new Set<string>();
+  const down = new Set<string>();
+  for (const { id, as } of starts) {
+    if (as === "customer") {
+      for (const l of links) {
+        if (!l.carries?.includes(id)) continue;
+        keys.add(dxLinkKey(l));
+        ids.add(l.source).add(l.target);
+        climb(l.source, "up", up);
+      }
+      continue;
+    }
+    climb(id, "up", up);
+    if (as === "gateway") continue;
+    climb(id, "down", down);
+    if (id === NETWORKS_ID) for (const dx of above) keys.add(dxPublicKey(dx));
+    else if (above.has(id)) keys.add(dxPublicKey(id));
+  }
+  return { ids, keys, gateways, customers };
 }
 
 export function litWalk(
@@ -163,6 +221,45 @@ export function litWalk(
     }
   }
 
+  // Direct Connect: from the starts themselves, or from the gateway a shared
+  // copy or a VPCs-only port hangs under.
+  const dxKeys = new Set<string>();
+  if (rule.toDirectConnect) {
+    const dxLinks = links.filter((l) => l.kind === DX_LINK && byId.has(l.source) && byId.has(l.target));
+    const entries: DxWalkStart[] = [];
+    if (dxLinks.length > 0) {
+      for (const id of starts) {
+        const tier = byId.has(id) ? nodeTier(byId.get(id)!) : null;
+        if (tier === null) continue;
+        if (DX_TIERS.includes(tier)) entries.push({ id, as: "object" });
+        else if (tier === "CustomerGateway") entries.push({ id, as: "customer" });
+        else if (tier === "VpnGateway" || tier === "MasterTGW") entries.push({ id, as: "gateway" });
+        else if (tier === "SharedTGW" || tier === "VpcOnly") {
+          for (const up of adjacent.get(id) ?? []) {
+            const t = byId.has(up) ? nodeTier(byId.get(up)!) : null;
+            if (t === (tier === "SharedTGW" ? "MasterTGW" : "VpnGateway")) entries.push({ id: up, as: "gateway" });
+          }
+        }
+        // And by every VPN gateway its path lights, as in the detailed view.
+        if (tier === "MasterTGW" || tier === "SharedTGW" || tier === "VpcOnly") {
+          for (const other of reached) {
+            if (byId.has(other) && nodeTier(byId.get(other)!) === "VpnGateway") entries.push({ id: other, as: "gateway" });
+          }
+        }
+      }
+    }
+    const dx = dxWalk(entries, dxLinks);
+    add(dx.ids);
+    for (const [cgw] of dx.customers) if (byId.has(cgw)) reached.add(cgw);
+    for (const gw of dx.gateways) {
+      for (const id of adjacent.get(gw) ?? []) {
+        const t = byId.has(id) ? nodeTier(byId.get(id)!) : null;
+        if (t === "SharedTGW" || t === "VpcOnly") reached.add(id);
+      }
+    }
+    for (const key of dx.keys) dxKeys.add(key);
+  }
+
   const startSet = new Set(starts);
   const ids = new Set<string>();
   for (const id of reached) {
@@ -172,6 +269,7 @@ export function litWalk(
     ids.add(id);
   }
   if (rule.self) for (const id of starts) ids.add(id);
+  for (const key of dxKeys) ids.add(key);
   return {
     ids,
     sources: rule.toSiblings ? new Set(starts) : null,
@@ -197,6 +295,7 @@ export function detailLitWalk(
   links: readonly DetailLink[],
   contents: readonly string[] = [],
   flow: Record<DetailTierId, DetailTierFlow> = DetailViewTierFlow,
+  dxLinks: readonly DxWalkLink[] = [],
 ): DetailLit {
   const tier = new Map(nodes.map((n) => [n.id, n.tier]));
   const adjacent = new Map<string, string[]>();
@@ -258,6 +357,30 @@ export function detailLitWalk(
       const reached = [...ids].filter((id) => !before.has(id) && isIngress(id));
       walk(reached, (a, b) => isIngress(b) && step("siblings")(a, b), 1);
     }
+  }
+  if (rule.toDirectConnect && dxLinks.length > 0) {
+    const own = tier.get(start);
+    const near = seeds.flatMap((id) => adjacent.get(id) ?? []);
+    const entries: DxWalkStart[] = [];
+    if (own && DX_TIERS.includes(own as TierId)) entries.push({ id: start, as: "object" });
+    else if (own === "CustomerGateway") entries.push({ id: start, as: "customer" });
+    else if (own === "VpnGateway") entries.push({ id: start, as: "gateway" });
+    // Anything lower goes in by every gateway its path lights, and by a VPN
+    // gateway it is attached to itself. A transit gateway leaves its peers out.
+    else {
+      if (own === "MasterTGW") entries.push({ id: start, as: "gateway" });
+      else for (const id of ids) if (tier.get(id) === "MasterTGW") entries.push({ id, as: "gateway" });
+      for (const id of new Set([...ids, ...near])) if (tier.get(id) === "VpnGateway") entries.push({ id, as: "gateway" });
+    }
+    const dx = dxWalk(entries, dxLinks);
+    for (const id of dx.ids) if (tier.has(id)) ids.add(id);
+    for (const key of dx.keys) pairs.add(key);
+    const join = (a: string, b: string) => {
+      ids.add(b);
+      pairs.add(pairKey(a, b));
+    };
+    for (const [cgw, gw] of dx.customers) if (tier.has(cgw)) join(gw, cgw);
+    for (const gw of dx.gateways) for (const id of adjacent.get(gw) ?? []) if (tier.get(id) === "SharedTGW") join(gw, id);
   }
   return { ids, pairs, peers };
 }

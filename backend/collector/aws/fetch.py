@@ -19,9 +19,11 @@ from common import memgraph
 from common.config import get_settings
 from common.topology import Topology
 
+from . import direct_connect as dx
 from . import permissions as part
 from . import schema
 from . import security_groups as sg
+from .response_filter import filter_client
 from .sample_fields import is_sensitive_name, is_sensitive_value
 
 logger = logging.getLogger(__name__)
@@ -55,7 +57,8 @@ class AccountSession:
         self.account_name = account_name
 
     def client(self, service: str, region: str):
-        return self.boto_session.client(service, region_name=region, config=CLIENT_CONFIG)
+        client = self.boto_session.client(service, region_name=region, config=CLIENT_CONFIG)
+        return filter_client(service, client)
 
 
 def _resolve_account_alias(boto_session: boto3.session.Session) -> str | None:
@@ -89,10 +92,15 @@ def _rt_key(account_scope: str, rtb_id: str) -> str:
     return _view_key(account_scope, rtb_id)
 
 
+def _tag_pair(tag: dict[str, Any]) -> tuple[Any, Any]:
+    """Most services write ``Key`` and ``Value``, Direct Connect writes them in lowercase."""
+    return tag.get("Key", tag.get("key")), tag.get("Value", tag.get("value"))
+
+
 def _tag_name(tags: list[dict[str, str]] | None) -> str | None:
     for tag in tags or []:
-        if tag.get("Key") == "Name":
-            value = tag.get("Value")
+        key, value = _tag_pair(tag)
+        if key == "Name":
             return None if is_sensitive_value(value) else value
     return None
 
@@ -121,8 +129,7 @@ def _tags(tags: list[dict[str, Any]] | None) -> dict[str, str] | None:
         return None
     out: dict[str, str] = {}
     for tag in tags:
-        key = tag.get("Key")
-        value = tag.get("Value")
+        key, value = _tag_pair(tag)
         if not key or value is None or value == "":
             continue
         if is_sensitive_name(key) or is_sensitive_value(value):
@@ -262,7 +269,8 @@ def _paginate(client, method: str, result_key: str, **kwargs) -> list[dict[str, 
 @contextmanager
 def _part(topo: Topology, name: str, region: str = "") -> Iterator[None]:
     """One part of the scan. Its rows carry its stamp. A denied call ends the
-    part here and keeps its old rows; any other error goes to the caller."""
+    part here and keeps its old rows, or none of an optional part; any other
+    error goes to the caller."""
     with topo.section(part.section(name, region)):
         try:
             yield
@@ -270,6 +278,10 @@ def _part(topo: Topology, name: str, region: str = "") -> Iterator[None]:
             action = part.denied_action(exc)
             if action is None:
                 raise
+            if name in part.OPTIONAL_PARTS:
+                logger.info("Not allowed to call %s (%s), which is optional", action, part.section(name, region))
+                topo.mark_optional_denied(action)
+                return
             logger.warning("Not allowed to call %s (%s)", action, part.section(name, region))
             topo.mark_denied(action, part.kept_sections(name, region))
 
@@ -359,13 +371,21 @@ def collect(session: AccountSession, regions: list[str], sink: Any = None) -> To
         logger.exception("Failed to collect global web ACLs")
         topo.mark_incomplete("waf-global")
 
+    # Direct Connect gateways that transit gateway attachments name.
+    named: list[NamedGateway] = []
+    direct_connect = get_settings().collect_direct_connect
     for region in regions:
         logger.info("Scanning account %s region %s", session.account_id, region)
         try:
-            _collect_region(session, region, topo, aliases, sink)
+            _collect_region(session, region, topo, aliases, sink, named)
         except Exception:  # noqa: BLE001 - one region failing must not abort the run
             logger.exception("Failed to scan region %s", region)
             topo.mark_incomplete(f"region {region}")
+
+        if direct_connect:
+            _collect_direct_connect(session, region, topo, aliases, sink)
+    if direct_connect:
+        _collect_direct_connect_gateways(session, regions, topo, aliases, named, sink)
 
     # After the regions, so a protection links only to balancers this scan found.
     try:
@@ -390,6 +410,7 @@ def _collect_region(
     topo: Topology,
     aliases: dict[str, str],
     sink: Any = None,
+    named: list[NamedGateway] | None = None,
 ) -> None:
     ec2 = session.client("ec2", region)
     account_id = session.account_id
@@ -445,6 +466,8 @@ def _collect_region(
             )
     with _part(topo, part.TGW_ATTACHMENTS, region):
         _collect_transit_gateway_attachments(attachments, topo, account_id, region, sink)
+        if named is not None:
+            named.extend(_named_gateways(attachments, account_id, region))
     with _part(topo, part.INTERNET_GATEWAYS, region):
         _collect_internet_gateways(ec2, account_id, topo, region, sink)
     with _part(topo, part.NAT_GATEWAYS, region):
@@ -797,6 +820,35 @@ def _collect_transit_gateways(
         if owner == account_id:
             owned.append(tgw_id)
     return owned, local_ids
+
+
+@dataclass(frozen=True)
+class NamedGateway:
+    """A Direct Connect gateway known only from a transit gateway attachment."""
+
+    gateway_id: str
+    tgw_id: str
+    tgw_owner: str
+    region: str
+    # It belongs to the scanned account.
+    own: bool
+
+
+def _named_gateways(attachments: list[dict[str, Any]], account_id: str, region: str) -> list[NamedGateway]:
+    return [
+        NamedGateway(
+            att["ResourceId"],
+            att["TransitGatewayId"],
+            att.get("TransitGatewayOwnerId") or account_id,
+            region,
+            (att.get("ResourceOwnerId") or account_id) == account_id,
+        )
+        for att in attachments
+        if att.get("ResourceType") == "direct-connect-gateway"
+        and att.get("ResourceId")
+        and att.get("TransitGatewayId")
+        and att.get("State") not in ("deleting", "deleted")
+    ]
 
 
 def _collect_transit_gateway_attachments(
@@ -2018,6 +2070,9 @@ def _collect_vpn_connections(
             remoteIpv4NetworkCidr=_stored(options.get("RemoteIpv4NetworkCidr")),
             vpnRoutes=_vpn_routes(vpn.get("Routes")),
             outsideIpAddress=_outside_ip_address(vpn),
+            # A private IP VPN runs over the Direct Connect attachment it names.
+            outsideIpAddressType=_stored(options.get("OutsideIpAddressType")),
+            transportAttachmentId=_stored(options.get("TransportTransitGatewayAttachmentId")),
             tags=_tags(vpn.get("Tags")),
         )
         topo.add_edge(schema.REL_USES, "VpnConnection", vpn_id, "CustomerGateway", vpn.get("CustomerGatewayId"))
@@ -2040,6 +2095,225 @@ def _collect_vpn_connections(
     for vgw_id, addresses in vgw_ips.items():
         if _has_node(topo, "VpnGateway", vgw_id):
             topo.add_node("VpnGateway", vgw_id, outsideIpAddress=_one_or_list(addresses))
+
+
+# ---------------------------------------------------------------------------
+# Direct Connect
+# ---------------------------------------------------------------------------
+def _dx_pages(client, method: str, result_key: str) -> list[dict[str, Any]]:
+    """Every item of a call that has pages and that botocore has no paginator for."""
+    items: list[dict[str, Any]] = []
+    token: dict[str, str] = {}
+    while True:
+        page = getattr(client, method)(**token)
+        items.extend(page.get(result_key) or [])
+        following = page.get("nextToken")
+        if not following or following == token.get("nextToken"):
+            return items
+        token = {"nextToken": following}
+
+
+def _add_dx_node(
+    topo: Topology,
+    label: str,
+    node_id: str,
+    owner: str,
+    aliases: dict[str, str],
+    item: dict[str, Any],
+    props: dict[str, Any],
+) -> None:
+    """Two accounts can see one object. It is stamped with its real owner."""
+    topo.add_node(
+        label,
+        node_id,
+        owning_account=owner,
+        **{schema.NODE_ID_KEYS[label]: node_id},
+        accountId=owner,
+        accountAlias=aliases.get(owner),
+        tags=_tags(item.get("tags")),
+        **{key: _stored(value) for key, value in props.items()},
+    )
+
+
+def _collect_direct_connect(
+    session: AccountSession, region: str, topo: Topology, aliases: dict[str, str], sink: Any = None
+) -> None:
+    """The circuits, LAGs, and virtual interfaces of one region."""
+    account_id = session.account_id
+    # Circuit in a LAG -> the LAG, which stands for it.
+    lag_of: dict[str, str] = {}
+    try:
+        client = session.client("directconnect", region)
+        with _part(topo, part.DX_LAGS, region):
+            for lag in _dx_pages(client, "describe_lags", "lags"):
+                lag_id = lag.get("lagId")
+                _record(sink, "DirectConnectLag", lag_id, region, lag)
+                if not lag_id or dx.is_gone(lag.get("lagState")):
+                    continue
+                lag_of.update({c["connectionId"]: lag_id for c in lag.get("connections") or [] if c.get("connectionId")})
+                owner = lag.get("ownerAccount") or account_id
+                _add_dx_node(
+                    topo, "DirectConnect", lag_id, owner, aliases, lag, {"region": region, **dx.lag_props(lag)}
+                )
+        with _part(topo, part.DX_CONNECTIONS, region):
+            for item in _dx_pages(client, "describe_connections", "connections"):
+                circuit = item.get("connectionId")
+                _record(sink, "DirectConnectConnection", circuit, region, item)
+                if not circuit or circuit in lag_of or dx.is_gone(item.get("connectionState")):
+                    continue
+                owner = item.get("ownerAccount") or account_id
+                _add_dx_node(
+                    topo, "DirectConnect", circuit, owner, aliases, item,
+                    {"region": region, **dx.connection_props(item)},
+                )
+        with _part(topo, part.DX_INTERFACES, region):
+            for vif in _dx_pages(client, "describe_virtual_interfaces", "virtualInterfaces"):
+                _collect_direct_connect_vif(vif, region, account_id, topo, aliases, lag_of, sink)
+    except Exception:  # noqa: BLE001 - a failed call must not skip the rest of the scan
+        logger.exception("Failed to collect Direct Connect in %s", region)
+        topo.mark_incomplete(f"direct connect {region}")
+
+
+def _collect_direct_connect_vif(
+    vif: dict[str, Any],
+    region: str,
+    account_id: str,
+    topo: Topology,
+    aliases: dict[str, str],
+    lag_of: dict[str, str],
+    sink: Any = None,
+) -> None:
+    vif_id = vif.get("virtualInterfaceId")
+    _record(sink, "DirectConnectVif", vif_id, region, vif)
+    if not vif_id or dx.is_gone(vif.get("virtualInterfaceState")):
+        return
+    owner = vif.get("ownerAccount") or account_id
+    _add_dx_node(topo, "DirectConnectVif", vif_id, owner, aliases, vif, {"region": region, **dx.interface_props(vif)})
+    circuit = vif.get("connectionId")
+    # A hosted interface is seen from both accounts, so its links follow its owner.
+    links = (
+        (schema.REL_HAS_VIF, "DirectConnect", lag_of.get(circuit, circuit), "DirectConnectVif", vif_id),
+        (schema.REL_CONNECTS, "DirectConnectVif", vif_id, "DirectConnectGateway", vif.get("directConnectGatewayId")),
+        (schema.REL_CONNECTS, "DirectConnectVif", vif_id, "VpnGateway", vif.get("virtualGatewayId")),
+    )
+    for link in links:
+        topo.add_edge(*link, owning_account=owner)
+
+
+def _collect_direct_connect_gateways(
+    session: AccountSession,
+    regions: list[str],
+    topo: Topology,
+    aliases: dict[str, str],
+    named: list[NamedGateway],
+    sink: Any = None,
+) -> None:
+    """The account's gateways and what they are associated with. They are global,
+    and any region answers for them, so the first one of the scan is asked."""
+    account_id = session.account_id
+    gateway_ids: list[str] | None = None
+    try:
+        client = session.client("directconnect", regions[0] if regions else GLOBAL_API_REGION)
+        with _part(topo, part.DX_GATEWAYS):
+            gateways = _paginate(client, "describe_direct_connect_gateways", "directConnectGateways")
+            gateway_ids = []
+            for item in gateways:
+                gateway_id = item.get("directConnectGatewayId")
+                _record(sink, "DirectConnectGateway", gateway_id, GLOBAL_SAMPLE_REGION, item)
+                if not gateway_id or dx.is_gone(item.get("directConnectGatewayState")):
+                    continue
+                gateway_ids.append(gateway_id)
+                owner = item.get("ownerAccount") or account_id
+                _add_dx_node(topo, "DirectConnectGateway", gateway_id, owner, aliases, item, dx.gateway_props(item))
+        with _part(topo, part.DX_ASSOCIATIONS):
+            for gateway_id in gateway_ids or []:
+                _collect_direct_connect_associations(client, gateway_id, account_id, regions, topo, aliases, sink)
+    except Exception:  # noqa: BLE001 - a failed call must not skip the rest of the scan
+        logger.exception("Failed to collect Direct Connect gateways")
+        topo.mark_incomplete("direct connect gateways")
+        return
+    if gateway_ids is None:
+        _add_named_gateways(topo, named)
+
+
+def _collect_direct_connect_associations(
+    client,
+    gateway_id: str,
+    account_id: str,
+    regions: list[str],
+    topo: Topology,
+    aliases: dict[str, str],
+    sink: Any = None,
+) -> None:
+    networks: list[str] = []
+    for item in _paginate(
+        client,
+        "describe_direct_connect_gateway_associations",
+        "directConnectGatewayAssociations",
+        directConnectGatewayId=gateway_id,
+    ):
+        _record(sink, "DirectConnectGatewayAssociation", item.get("associationId"), GLOBAL_SAMPLE_REGION, item)
+        if dx.is_gone(item.get("associationState")):
+            continue
+        network = dx.core_network(item)
+        if network:
+            networks.append(network)
+        other = item.get("associatedGateway") or {}
+        label, other_id = dx.associated_label(other), other.get("id")
+        if not label or not other_id:
+            continue
+        owner = other.get("ownerAccount") or account_id
+        # Its own scan fills in a gateway of another account. Until then, or when
+        # that account is not collected, this is all there is to link to.
+        if owner != account_id and other.get("region") in regions:
+            if label == "TransitGateway":
+                _ensure_logical_tgw(topo, owner, other_id, other["region"], aliases, owner)
+            else:
+                topo.add_node(
+                    label,
+                    other_id,
+                    owning_account=owner,
+                    vgwId=other_id,
+                    accountId=owner,
+                    accountAlias=aliases.get(owner),
+                    region=other["region"],
+                )
+        topo.add_edge(
+            schema.REL_ASSOCIATES_WITH,
+            "DirectConnectGateway",
+            gateway_id,
+            label,
+            _tgw_key(owner, other_id) if label == "TransitGateway" else other_id,
+            **{key: _stored(value) for key, value in dx.association_props(item).items()},
+        )
+    if networks:
+        topo.add_node("DirectConnectGateway", gateway_id, coreNetworks=networks)
+
+
+def _add_named_gateways(topo: Topology, named: list[NamedGateway]) -> None:
+    """The gateways could not be read, but an attachment proves that one is there.
+
+    Stored with its id only, in the attachment's section. This account owns the
+    row, not the gateway's owner, whose own scan cannot read it and would prune it.
+    What was read of an own gateway before is cleared. Another account's may be
+    readable from there, so its details are left alone.
+    """
+    for gateway in named:
+        with topo.section(part.section(part.TGW_ATTACHMENTS, gateway.region)):
+            topo.add_node(
+                "DirectConnectGateway",
+                gateway.gateway_id,
+                cleared=dx.GATEWAY_DETAIL if gateway.own else (),
+                directConnectGatewayId=gateway.gateway_id,
+            )
+            topo.add_edge(
+                schema.REL_ASSOCIATES_WITH,
+                "DirectConnectGateway",
+                gateway.gateway_id,
+                "TransitGateway",
+                _tgw_key(gateway.tgw_owner, gateway.tgw_id),
+                cleared=dx.ASSOCIATION_DETAIL if gateway.own else (),
+            )
 
 
 # Route target id prefix -> node label. Used to turn a route target into a real

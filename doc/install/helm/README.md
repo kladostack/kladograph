@@ -203,6 +203,24 @@ Organizations. The list then changes without a `helm upgrade`.
 The collector reads the list at the start of every collection, so it needs no
 restart. When both settings are there, `accounts` is ignored.
 
+## Choose what is collected
+
+Two settings add or leave out a part of the network:
+
+```yaml
+collector:
+  securityRules: true      # Network ACLs and Security Groups, off by default
+  directConnect: false     # Direct Connect, on by default
+```
+
+| Setting | Permissions |
+|---|---|
+| `collector.securityRules` | Needs [one more policy](../aws-access.md#network-acls-and-security-groups) |
+| `collector.directConnect` | In the read-only policy, and [optional](../aws-access.md#direct-connect). Without them the map shows a notice |
+
+After you turn one of them off, the next collection removes its data from the
+database.
+
 ## Database
 
 | Option | Values | Use it when |
@@ -397,6 +415,7 @@ show under **Warnings** in the toolbar, and
 | aws.roleName | string | `"NetworkMapReadOnly"` | Server mode. The read-only role assumed in every listed account. Create it with this name in each account, with the policies in `deploy/iam/`, or name an existing role that already has those permissions. Keep it empty for web identity, where the service account's role is itself the read-only role. The collector then reads only the account that role is in. |
 | aws.ssoLoginWaitSeconds | int | `600` | Local mode. Seconds a cycle waits for an SSO sign-in started from the map before it collects the other accounts. `0` turns the sign-in from the map off. |
 | collector.affinity | object | `{}` | Collector affinity. |
+| collector.directConnect | bool | `true` | Collect Direct Connect circuits, virtual interfaces, and gateways. With `false` none of its calls is made, and the map has no Direct Connect table. Turned off, the next collection removes them for every account. The permissions are optional, and without them the map shows a notice. |
 | collector.extraEnv | list | `[]` | Extra environment variables for the collector, as a list of `name` and `value` maps. |
 | collector.intervalSeconds | int | `10800` | Seconds between collections. The first collection runs at start. `0` means manual, so the collector waits for **Collect now** in the map. With an interval set, the map's toolbar can still switch to manual. |
 | collector.nodeSelector | object | `{}` | Collector node selector. |

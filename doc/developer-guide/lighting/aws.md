@@ -12,7 +12,8 @@ they stand. The shared meaning of each table and key is in
 | CustomerGateway | Customer gateways |
 | VpnGateway | VPN gateways |
 | DirectConnectGateway | Direct Connect gateways |
-| DirectConnect | Direct Connect circuits |
+| DirectConnect | DXs, which are the circuits of one account in one location |
+| CustomerNetworks | Customer Networks, the one object behind every DX |
 | MasterTGW | Account-owned transit gateways |
 | SharedTGW | Shared transit gateway copies |
 | VpcOnly | Region ports of accounts with VPCs and no transit gateway |
@@ -28,10 +29,11 @@ they stand. The shared meaning of each table and key is in
 | Tier | Upstreams | Downstreams | Siblings |
 |---|---|---|---|
 | CustomerGateway | none | VpnGateway, MasterTGW | none |
-| VpnGateway | CustomerGateway | MasterTGW, VpcOnly | none |
-| DirectConnectGateway | DirectConnect | MasterTGW | none |
-| DirectConnect | none | DirectConnectGateway | none |
-| MasterTGW | CustomerGateway, VpnGateway, DirectConnectGateway, every ingress tier | SharedTGW | MasterTGW, by peering |
+| VpnGateway | CustomerGateway, DirectConnectGateway, DirectConnect | MasterTGW, VpcOnly | none |
+| DirectConnectGateway | DirectConnect | VpnGateway, MasterTGW | none |
+| DirectConnect | CustomerNetworks | DirectConnectGateway, VpnGateway, MasterTGW | none |
+| CustomerNetworks | none | DirectConnect | none |
+| MasterTGW | CustomerGateway, VpnGateway, DirectConnectGateway, DirectConnect, every ingress tier | SharedTGW | MasterTGW, by peering |
 | SharedTGW | MasterTGW, every ingress tier | none | none |
 | VpcOnly | VpnGateway, every ingress tier | none | none |
 | LoadBalancer | none | MasterTGW, SharedTGW, VpcOnly | ApiGateway, WafRegional, Shield |
@@ -41,16 +43,51 @@ they stand. The shared meaning of each table and key is in
 | WafGlobal | none | MasterTGW, SharedTGW, VpcOnly | CloudFront |
 | Shield | none | MasterTGW, SharedTGW, VpcOnly | LoadBalancer, ApiGateway, CloudFront |
 
+## Direct Connect paths
+
+The DX table has its own links, and they point from Customer Networks to the
+gateways. The key `toDirectConnect` walks them with `dxWalk`, one way at a time.
+So a path never comes back down through another DX.
+
+| Start | Lights |
+|---|---|
+| CustomerNetworks | Every Direct Connect path |
+| DirectConnect, DirectConnectGateway | The paths through it, to Customer Networks and to the gateways |
+| VpnGateway | Its own paths, up to Customer Networks |
+| MasterTGW | Its own paths, and those of the VPN gateways it lights |
+| SharedTGW, VpcOnly, and in the detailed view a VPC, subnet, or route table | The paths of every transit gateway and VPN gateway its own path lights |
+| CustomerGateway | The path its VPN runs over |
+
+A path that reaches an account-owned transit gateway also lights its shared
+copies. A path that a VPN runs over lights that VPN's customer gateway.
+
+A VPN runs over a public virtual interface when the customer gateway's address
+is inside the interface's advertised prefixes. The map works this out, so that
+path is dashed.
+
+A lit path has the look of a lit VPC peering in both views, which is the orange
+line under one highlight band. The band has its own colour, `dxHighlight`. A
+path that stays lit for 3 seconds, `PULSE_DELAY_MS`, gets a pulse from the
+gateways to Customer Networks, so moving over the map starts none. This is the
+same for a hover and a click. The pulse takes 2.5 seconds, `PULSE_RUN_MS`, and
+repeats every 3 seconds, `PULSE_EVERY_MS`. Paths that share a line carry one
+pulse there, and they split only where the lines do.
+When the reader asks for less motion, the pulse stands still.
+
+The pulse and the route table arrows are drawn once, and the browser slides them
+along each straight stretch of the path in steps of a thirtieth of a second. No
+script runs and the page is not redrawn while they move.
+
 ## Card lit rule
 
 `clickOutside` is on everywhere.
 
 | Level | Tier | hover | click |
 |---|---|---|---|
-| Account, collapsed | the seven core tiers | on | off, because the click opens the card |
+| Account, collapsed | the five core tiers | on | off, because the click opens the card |
 | Account, open | MasterTGW | on, for peerings only | off |
 | Account, open | every other tier, and every ingress account card | off | off |
-| Region | the seven core tiers | on | on |
+| Region | the five core tiers | on | on |
 | Region | LoadBalancer, ApiGateway, WafRegional, CloudFront, WafGlobal | on | on |
 | Object | every tier | on | on |
 
@@ -60,16 +97,17 @@ Hover and click use the same values.
 
 | Level | Tier | Lights |
 |---|---|---|
-| Object | CustomerGateway, VpnGateway, DirectConnectGateway, DirectConnect, MasterTGW | self, toUpstreams, toDownstreams, throughPath, toSiblings |
-| Object | SharedTGW, VpcOnly | self, toUpstreams, toSiblings |
+| Object | CustomerGateway, VpnGateway, MasterTGW | self, toUpstreams, toDownstreams, throughPath, toDirectConnect, toSiblings |
+| Object | DirectConnectGateway, DirectConnect, CustomerNetworks | self, toDirectConnect |
+| Object | SharedTGW, VpcOnly | self, toUpstreams, toDirectConnect, toSiblings |
 | Object | every ingress tier | self, toUpstreams, toDownstreams, direct, toSiblings. That lights its routes to the transit gateways of the revealing tier |
-| Region | the core gateway tiers | self, toUpstreams, toDownstreams, throughPath |
+| Region | the core gateway tiers | self, toUpstreams, toDownstreams, throughPath, toDirectConnect |
 | Region | MasterTGW | as the object, with toSiblings |
-| Region | SharedTGW, VpcOnly | self, toUpstreams |
+| Region | SharedTGW, VpcOnly | self, toUpstreams, toDirectConnect |
 | Region | LoadBalancer, ApiGateway, WafRegional, CloudFront, WafGlobal | fromCard, toDownstreams, direct. That lights only the region card and its route to the transit gateways |
-| Account, collapsed | the core gateway tiers | self, toUpstreams, toDownstreams, throughPath, and exclude every ingress tier |
+| Account, collapsed | the core gateway tiers | self, toUpstreams, toDownstreams, throughPath, toDirectConnect, and exclude every ingress tier |
 | Account, collapsed | MasterTGW | as above, with toSiblings and toIngressCards |
-| Account, collapsed | SharedTGW, VpcOnly | self, toUpstreams, toIngressCards, and exclude every ingress tier |
+| Account, collapsed | SharedTGW, VpcOnly | self, toUpstreams, toDirectConnect, toIngressCards, and exclude every ingress tier |
 | Account, open | MasterTGW | toSiblings only |
 | Account, open | every other tier | nothing |
 
@@ -79,7 +117,7 @@ Hover and click are the same, unless a cell gives both as hover / click.
 
 | Level | Tier | Reveal |
 |---|---|---|
-| Object | CustomerGateway, VpnGateway, DirectConnectGateway, DirectConnect | clear |
+| Object | CustomerGateway, VpnGateway, DirectConnectGateway, DirectConnect, CustomerNetworks | clear |
 | Object | MasterTGW | master |
 | Object | SharedTGW, VpcOnly | shared |
 | Object | every ingress tier | keep |
@@ -91,7 +129,7 @@ Hover and click are the same, unless a cell gives both as hover / click.
 | Account, collapsed | the core gateway tiers | clear / keep |
 | Account, collapsed | MasterTGW | master / keep |
 | Account, collapsed | SharedTGW, VpcOnly | shared / keep |
-| Account, open | the seven core tiers | clear / keep. Leaving a region or object for the card's body gives the card's full table back |
+| Account, open | the five core tiers and the DX table | clear / keep. Leaving a region or object for the card's body gives the card's full table back |
 | Every ingress account card | every tier | keep |
 
 A table revealed as shared lights its ingress routes down to that account's
@@ -129,10 +167,11 @@ route lit, or a subnet's share of its VPC's route-table traffic.
 | Tier | Upstreams | Downstreams | Siblings |
 |---|---|---|---|
 | CustomerGateway | none | VpnGateway, MasterTGW | none |
-| DirectConnect | none | DirectConnectGateway | none |
-| VpnGateway | CustomerGateway | MasterTGW, Vpc, Subnet | none |
-| DirectConnectGateway | DirectConnect | MasterTGW | none |
-| MasterTGW | CustomerGateway, VpnGateway, DirectConnectGateway | SharedTGW, TgwRouteTable | MasterTGW, by peering |
+| CustomerNetworks | none | DirectConnect | none |
+| DirectConnect | CustomerNetworks | DirectConnectGateway, VpnGateway, MasterTGW | none |
+| VpnGateway | CustomerGateway, DirectConnectGateway, DirectConnect | MasterTGW, Vpc, Subnet | none |
+| DirectConnectGateway | DirectConnect | VpnGateway, MasterTGW | none |
+| MasterTGW | CustomerGateway, VpnGateway, DirectConnectGateway, DirectConnect | SharedTGW, TgwRouteTable | MasterTGW, by peering |
 | SharedTGW | MasterTGW | TgwRouteTable | none |
 | TgwRouteTable | MasterTGW, SharedTGW | Vpc | none |
 | Vpc | TgwRouteTable, VpnGateway | none | Vpc, PeerVpc |
@@ -180,6 +219,9 @@ lits.
 | vpcOpen | click | yes | no | yes | no | yes |
 | peerVpc | hover | no | no | yes | no | no |
 | peerVpc | click | no | no | yes | no | no |
+
+The key `toDirectConnect` is on in every row whose upstreams are on, and off in
+the others.
 
 The last column is `toIngress`. It starts from a VPC or a subnet. A transit
 gateway is a start too, but its rule row lights nothing. One hop out, it

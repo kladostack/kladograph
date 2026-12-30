@@ -1,11 +1,15 @@
+import { restWhenIdle } from "./idleRender";
 import type { Core, NodeCollection } from "cytoscape";
 
+import { ROUTE_W } from "./layout";
 import { pairKey } from "./litEngine";
 import { flowDashes, FLOW_CLASS, GROUP_ACCOUNT_CLASS, GROUP_REGION_CLASS, ROUTE_LIT_CLASS, TIER_BAND_CLASS } from "./accountBoard";
+import { DX_BOX_CLASS, DX_LIT_CLASS, planPulse, PULSE_DELAY_MS, PULSE_EVERY_MS, PULSE_RUN_MS, type DxLit, type Pt } from "./dxTable";
 import { LIGHT_BOARD, type BoardPalette } from "./boardPalette";
 import { DRAWN_ICONS } from "./icons";
-import { VPC_ONLY_TIER_TITLE } from "./litRules";
+import { DX_TITLE, DXGW_TITLE, VPC_ONLY_TIER_TITLE } from "./litRules";
 import type { BoardScene, SceneItem } from "./boardScene";
+import { MovingTraffic, stretches, type Arrows, type Comet } from "./movingTraffic";
 import { SecurityObjects } from "./securityObjects";
 
 // Draws the overview board scene on a canvas under Cytoscape. A scene-only
@@ -28,7 +32,7 @@ import { SecurityObjects } from "./securityObjects";
 // ends. The blur is composited, so it costs no work per frame here.
 
 import { BOARD_FONT as FONT, ROW_FONT, VPC_TILE_PAD } from "../../style";
-import { LAYER_TEXT_CANDIDATES, layerTextLabel, layerTextRule } from "./layerText";
+import { circuitCount, LAYER_TEXT_CANDIDATES, layerTextLabel, layerTextRule } from "./layerText";
 const PIN_SRC = "/icons/region-pin.svg";
 // Icon before a tier title. A file that is not installed draws no icon.
 const TIER_ICON_SIZE = 36;
@@ -37,8 +41,8 @@ const TIER_ICON_GAP = 8;
 const TIER_ICONS: Record<string, string> = {
   "Customer Gateways": "/icons/tier/cgw.svg",
   "VPN Gateways": "/icons/tier/vgw.svg",
-  "Direct Connect Gateways": "/icons/tier/dx.svg",
-  "Direct Connects": "/icons/tier/dx.svg",
+  [DXGW_TITLE]: "/icons/tier/dx.svg",
+  [DX_TITLE]: "/icons/tier/dx.svg",
   "Master Transit Gateways": DRAWN_ICONS.TransitGateway,
   "Shared Transit Gateways": DRAWN_ICONS.TransitGateway,
   [VPC_ONLY_TIER_TITLE]: DRAWN_ICONS.Vpc,
@@ -168,13 +172,27 @@ const FLOW_HEAD_W = 4;
 // An account view route lit: solid, in the lit orange.
 const ROUTE_LIT_W = 3.5;
 const FLOW_MS_PER_UNIT = 45;
-// Lit flows march on their own canvas at this rate, so the board is not
-// redrawn (and recomposited) every frame while traffic shows.
-const FLOW_FRAME_MS = 1000 / 30;
+// A lit Direct Connect path, per view: the orange line, its dashes when the
+// path is worked out, and how much larger than the detailed view it is drawn.
+// The overview is seen from further away.
+const DX_LINE = {
+  detail: { line: ROUTE_LIT_W, dash: [14, 8], scale: 1 },
+  overview: { line: ROUTE_W, dash: [20, 10], scale: 1.6 },
+} as const;
+// The pulse's tail, in detailed view units.
+const PULSE_TAIL = 110;
+// Where the pulse stands under reduced motion, in parts of its run.
+const PULSE_STILL = 0.6;
 const STILL =
   typeof window !== "undefined" && typeof window.matchMedia === "function"
     ? window.matchMedia("(prefers-reduced-motion: reduce)")
     : ({ matches: true } as { matches: boolean });
+
+// An empty canvas costs a full-screen layer on every frame, so it is left out.
+function show(canvas: HTMLCanvasElement, on: boolean): void {
+  const display = on ? "" : "none";
+  if (canvas.style.display !== display) canvas.style.display = display;
+}
 
 export function easeOutCubic(t: number): number {
   return 1 - (1 - t) ** 3;
@@ -252,6 +270,7 @@ function isWire(item: SceneItem): boolean {
     item.cls.has("chip-via") ||
     item.cls.has("chip-route") ||
     item.cls.has("chip-relation") ||
+    item.cls.has(DX_LIT_CLASS) ||
     item.cls.has("cgw-expander") ||
     item.cls.has("cgw-expander-dot")
   );
@@ -265,8 +284,8 @@ export class BoardLayer {
   private readonly frontCtx: CanvasRenderingContext2D;
   private frontDirty = false;
   // Lit flows outside a tween: their own canvas, redrawn alone while they move.
-  private readonly flowCanvas: HTMLCanvasElement;
-  private readonly flowCtx: CanvasRenderingContext2D;
+  private readonly arrows = new MovingTraffic();
+  private readonly comets = new MovingTraffic();
   // Object names, above Cytoscape (objectText).
   private readonly textCanvas: HTMLCanvasElement;
   private readonly textCtx: CanvasRenderingContext2D;
@@ -279,10 +298,10 @@ export class BoardLayer {
     this.textNodes = null;
   };
   private flowItems: SceneItem[] = [];
-  // Device-pixel box the last flow frame painted, cleared by the next.
-  private flowDirty: { x: number; y: number; w: number; h: number } | null = null;
-  private flowRaf = 0;
-  private flowLast = 0;
+  // The lit Direct Connect stretches the pulse runs on, and when it began: a
+  // new path starts its own pulse at once.
+  private pulse: { sig: string; began: number; lits: DxLit[] } | null = null;
+  private pulseWait = 0;
   // The canvas the painters draw on; draw() points it at back or front.
   private ctx: CanvasRenderingContext2D;
   private readonly pin = new Image();
@@ -328,13 +347,10 @@ export class BoardLayer {
     host.prepend(this.canvas);
     this.backCtx = this.canvas.getContext("2d")!;
     this.ctx = this.backCtx;
-    this.flowCanvas = document.createElement("canvas");
-    this.flowCanvas.className = "board-layer board-flow";
-    this.canvas.after(this.flowCanvas);
-    this.flowCtx = this.flowCanvas.getContext("2d")!;
+    this.canvas.after(this.arrows.host, this.comets.host);
     this.front = document.createElement("canvas");
     this.front.className = "board-layer board-front";
-    this.flowCanvas.after(this.front);
+    this.comets.host.after(this.front);
     this.frontCtx = this.front.getContext("2d")!;
     // Above Cytoscape's canvases: appended after its container.
     this.textCanvas = document.createElement("canvas");
@@ -366,6 +382,7 @@ export class BoardLayer {
     scene.onChange(() => this.request());
     cy.on("render", this.onRender);
     cy.on("add remove", this.dropTextNodes);
+    restWhenIdle(cy);
     this.resize();
   }
 
@@ -377,7 +394,7 @@ export class BoardLayer {
     this.belt = null;
     cancelAnimationFrame(this.raf);
     cancelAnimationFrame(this.tweenRaf);
-    cancelAnimationFrame(this.flowRaf);
+    window.clearTimeout(this.pulseWait);
     window.clearTimeout(this.ghostRelease);
     this.scene.onChange(null);
     this.cy.off("render", this.onRender);
@@ -387,7 +404,8 @@ export class BoardLayer {
     this.textCanvas.remove();
     this.security.destroy();
     this.front.remove();
-    this.flowCanvas.remove();
+    this.arrows.destroy();
+    this.comets.destroy();
   }
 
   // A theme change: every colour comes from the palette, so one redraw.
@@ -417,8 +435,7 @@ export class BoardLayer {
     this.dpr = window.devicePixelRatio || 1;
     const w = this.host.clientWidth;
     const h = this.host.clientHeight;
-    this.flowDirty = null;
-    for (const c of [this.canvas, this.flowCanvas, this.front, this.textCanvas, this.security.canvas]) {
+    for (const c of [this.canvas, this.front, this.textCanvas, this.security.canvas]) {
       c.width = Math.max(1, Math.round(w * this.dpr));
       c.height = Math.max(1, Math.round(h * this.dpr));
       c.style.width = `${w}px`;
@@ -674,11 +691,12 @@ export class BoardLayer {
         this.frontDirty = false;
       }
       this.flowItems = [];
+      this.syncPulse();
     }
     this.ctx = back;
     const items = this.scene.all();
     if (items.length === 0 && !t && (lens || this.ghosts.length === 0)) {
-      if (!lens) this.drawFlows();
+      if (!lens) this.showTraffic();
       this.ctx = prevCtx;
       return;
     }
@@ -752,6 +770,7 @@ export class BoardLayer {
       this.ctx = back;
     };
     pass((i) => i.cls.has(TIER_BAND_CLASS), (e) => this.fill(e.box, this.palette.tierBand, 1));
+    pass((i) => i.cls.has(DX_BOX_CLASS), (e) => this.dxBox(e.item, e.box));
     pass((i) => i.cls.has("cgw-rule"), (e) => this.rule(e.item, e.box));
     pass((i) => i.cls.has("cgw-account"), (e) => this.account(e.item, e.box));
     pass((i) => i.cls.has("cgw-slot"), (e) => this.slot(e.box));
@@ -819,19 +838,21 @@ export class BoardLayer {
       }
       if (peers.length > 0) {
         this.ctx = back;
-        this.peerHighlight(peers);
+        this.highlight(peers, p.peerHighlight);
       }
     }
+    this.ctx = back;
+    this.dxPaths();
     // Lit route-table traffic: dashes that march the way the traffic moves.
-    // During a tween they are drawn here with the rest; otherwise on the flow
-    // canvas, which alone is redrawn while they move.
+    // During a tween they are drawn here with the rest. Otherwise the browser
+    // moves them (movingTraffic.ts).
     const flows = this.scene.flowsOn();
     if (flows.size > 0) {
       const lit = (i: SceneItem) => i.cls.has(FLOW_CLASS) && flows.has(String(i.data("edgeId")));
       if (t || lens) pass(lit, (e) => this.flow(e.item));
       else for (const e of entries) if (lit(e.item)) this.flowItems.push(e.item);
     }
-    if (!lens) this.drawFlows();
+    if (!lens) this.showTraffic();
 
 
     // A lit protection: a glowing green sheath wider than the route, so the
@@ -886,6 +907,7 @@ export class BoardLayer {
     if (lens) return;
     if (t) this.frontDirty = true;
     this.drawBelt();
+    show(this.front, this.frontDirty);
   }
 
   private row(g: Ghost, at: { x: number; y: number }): void {
@@ -1108,6 +1130,10 @@ export class BoardLayer {
       shift = TIER_ICON_SIZE + TIER_ICON_GAP;
     }
     const size = item.data("small") === true ? 18 : 28;
+    if (item.data("centred") === true) {
+      this.ctx.font = `700 ${size}px ${this.font}`;
+      shift = Math.max(0, (b.w - this.ctx.measureText(label).width) / 2);
+    }
     this.text(label, left + shift, b.y, `700 ${size}px ${this.font}`, color, b.w - shift, "middle");
   }
 
@@ -1178,63 +1204,181 @@ export class BoardLayer {
     });
   }
 
-  // The flow canvas: clears what the last frame painted, draws the lit flows,
-  // and keeps a capped-rate loop going only while there is something to move.
-  private drawFlows(): void {
-    const ctx = this.flowCtx;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    const d = this.flowDirty;
-    if (d) ctx.clearRect(d.x, d.y, d.w, d.h);
-    this.flowDirty = null;
-    const items = this.flowItems;
-    if (items.length === 0) {
-      cancelAnimationFrame(this.flowRaf);
-      this.flowRaf = 0;
+  // What moves on a lit path, until the board itself moves.
+  private showTraffic(): void {
+    const show = <T>(layer: MovingTraffic, sig: string, build: (zoom: number) => T) => {
+      layer.show(`${sig}|${this.dpr}|${STILL.matches}`, build, this.cy.zoom());
+      layer.place(this.cy.zoom(), this.cy.pan());
+    };
+    const line = (points: readonly Pt[]) => points.map((p) => p.map(Math.round).join()).join(" ");
+    const flows = this.flowItems.filter((i) => ((i.data("points") as Pt[] | undefined)?.length ?? 0) > 1);
+    const p = this.palette;
+    if (flows.length === 0) this.arrows.clear();
+    else {
+      const sig = flows.map((i) => `${i.data("kind")}:${line(i.data("points") as Pt[])}`).join("|");
+      show(this.arrows, `${sig}|${p.flowEgress}|${p.flowIngress}`, (zoom) => {
+        for (const i of flows) {
+          const list = stretches([{ points: i.data("points") as Pt[], start: 0 }]);
+          this.arrows.arrows(list, this.arrowLook(i.data("kind") === "egress" ? p.flowEgress : p.flowIngress), zoom, this.dpr, STILL.matches);
+        }
+      });
+    }
+    const pulse = this.pulse;
+    if (!pulse || this.tween || this.belt) {
+      this.comets.clear();
       return;
     }
-    const zoom = this.cy.zoom();
-    const pan = this.cy.pan();
-    const k = zoom * this.dpr;
-    ctx.setTransform(k, 0, 0, k, pan.x * this.dpr, pan.y * this.dpr);
-    let x1 = Infinity;
-    let y1 = Infinity;
-    let x2 = -Infinity;
-    let y2 = -Infinity;
-    const prev = this.ctx;
-    this.ctx = ctx;
-    for (const item of items) {
-      this.flow(item);
-      for (const [x, y] of (item.data("points") as [number, number][] | undefined) ?? []) {
-        if (x < x1) x1 = x;
-        if (x > x2) x2 = x;
-        if (y < y1) y1 = y;
-        if (y > y2) y2 = y;
+    const wait = pulse.began - performance.now();
+    if (wait > 0) {
+      this.comets.clear();
+      if (!this.pulseWait) {
+        this.pulseWait = window.setTimeout(() => {
+          this.pulseWait = 0;
+          this.showTraffic();
+        }, wait);
       }
+      return;
     }
-    this.ctx = prev;
-    if (x1 <= x2) {
-      // Room for the line width and the arrow heads, in model units.
-      const m = FLOW_W + FLOW_HEAD_L + 2;
-      const px = (x1 - m) * k + pan.x * this.dpr;
-      const py = (y1 - m) * k + pan.y * this.dpr;
-      this.flowDirty = {
-        x: Math.floor(px) - 1,
-        y: Math.floor(py) - 1,
-        w: Math.ceil((x2 - x1 + 2 * m) * k) + 3,
-        h: Math.ceil((y2 - y1 + 2 * m) * k) + 3,
-      };
-    }
-    if (STILL.matches || this.flowRaf) return;
-    const tick = (now: number) => {
-      this.flowRaf = 0;
-      if (this.flowItems.length === 0 || STILL.matches) return;
-      if (now - this.flowLast >= FLOW_FRAME_MS - 1) {
-        this.flowLast = now;
-        this.drawFlows();
-      }
-      if (!this.flowRaf) this.flowRaf = requestAnimationFrame(tick);
+    show(this.comets, `${pulse.sig}|${pulse.began}|${p.protectSheath}|${p.protectGlow}`, (zoom) => {
+      const { total, parts } = planPulse(pulse.lits);
+      if (parts.length > 0) this.comets.comet(stretches(parts), this.pulseLook(total, pulse.began, zoom), zoom, this.dpr, STILL.matches);
+    });
+  }
+
+  private arrowLook(colour: string): Arrows {
+    return {
+      period: FLOW_DASH[0] + FLOW_DASH[1],
+      half: FLOW_HEAD_W + 1,
+      msPerUnit: FLOW_MS_PER_UNIT,
+      paint: (ctx) => {
+        // The shaft stops short of the head, so the arrow's point stays sharp.
+        const tip = FLOW_DASH[0];
+        ctx.fillStyle = colour;
+        ctx.fillRect(0, -FLOW_W / 2, tip - FLOW_HEAD_L * 0.6, FLOW_W);
+        ctx.beginPath();
+        ctx.moveTo(tip, 0);
+        ctx.lineTo(tip - FLOW_HEAD_L, FLOW_HEAD_W);
+        ctx.lineTo(tip - FLOW_HEAD_L, -FLOW_HEAD_W);
+        ctx.fill();
+      },
     };
-    this.flowRaf = requestAnimationFrame(tick);
+  }
+
+  // A ball with a fading, thinning tail, in the colour, glow and width of a
+  // protected line.
+  private pulseLook(total: number, began: number, zoom: number): Comet {
+    const p = this.palette;
+    const scale = this.dxStyle().scale;
+    const ball = (ROUTE_LIT_W + 2 * p.protectSheathPad) * scale;
+    const tail = PULSE_TAIL * scale;
+    return {
+      tail,
+      reach: ball / 2 + (2 * p.protectGlowBlur) / zoom,
+      total,
+      began,
+      runMs: PULSE_RUN_MS,
+      everyMs: PULSE_EVERY_MS,
+      still: PULSE_STILL,
+      paint: (ctx) => {
+        ctx.fillStyle = p.protectSheath;
+        for (let u = 0; u < tail; u++) {
+          const k = 1 - u / tail;
+          const w = ball * (0.35 + 0.65 * k);
+          ctx.globalAlpha = 0.8 * k ** 1.4;
+          ctx.fillRect(-u - 1, -w / 2, 1, w);
+        }
+        ctx.globalAlpha = 1;
+        ctx.shadowColor = p.protectGlow;
+        ctx.shadowBlur = p.protectGlowBlur * this.dpr;
+        ctx.beginPath();
+        ctx.arc(0, 0, ball / 2, 0, Math.PI * 2);
+        ctx.fill();
+      },
+    };
+  }
+
+  private dxStyle(): (typeof DX_LINE)["detail"] | (typeof DX_LINE)["overview"] {
+    return this.scene.accountFrame ? DX_LINE.detail : DX_LINE.overview;
+  }
+
+  private litDx(): DxLit[] {
+    const focus = this.scene.dxFocus();
+    if (!focus) return [];
+    const out: DxLit[] = [];
+    for (const i of this.scene.board) {
+      if (i.cls.has(DX_LIT_CLASS) && focus.has(String(i.data("key")))) out.push(i.data("lit") as DxLit);
+    }
+    return out;
+  }
+
+  // Lit Direct Connect paths, both views: the look of a lit VPC peering, in a
+  // colour of their own. The
+  // orange line, dashed where the path is worked out, under one band stroked
+  // once, so paths that share wire never stack.
+  private dxPaths(): void {
+    const lits = this.litDx();
+    if (lits.length === 0) return;
+    const ctx = this.ctx;
+    const style = this.dxStyle();
+    ctx.save();
+    ctx.lineWidth = style.line;
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = this.palette.lit;
+    // Dashed first: a solid path over the same wire wins.
+    for (const l of [...lits].sort((a, b) => Number(b.inferred) - Number(a.inferred))) {
+      ctx.setLineDash(l.inferred ? [...style.dash] : []);
+      ctx.beginPath();
+      l.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.stroke();
+    }
+    ctx.restore();
+    // Cut square: the ends meet a label, and must not cover its text.
+    this.highlight(lits.map((l) => l.points), this.palette.dxHighlight, style.scale, "butt");
+  }
+
+  // The container on the detailed view: canvas ground, dashed all round but
+  // on the left, where three lines stand between the corners.
+  private dxBox(item: SceneItem, b: Box): void {
+    const ctx = this.ctx;
+    const r = Number(item.data("radius") ?? 0);
+    const x1 = b.x - b.w / 2;
+    const x2 = b.x + b.w / 2;
+    const y1 = b.y - b.h / 2;
+    const y2 = b.y + b.h / 2;
+    this.roundRect(b, r);
+    ctx.fillStyle = this.palette.canvas;
+    ctx.fill();
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x1, y1 + r);
+    ctx.arcTo(x1, y1, x1 + r, y1, r);
+    ctx.arcTo(x2, y1, x2, y1 + r, r);
+    ctx.arcTo(x2, y2, x2 - r, y2, r);
+    ctx.arcTo(x1, y2, x1, y2 - r, r);
+    ctx.setLineDash([6, 4]);
+    ctx.lineWidth = 2;
+    ctx.globalAlpha *= this.palette.wireAlpha;
+    ctx.strokeStyle = this.palette.wire;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private syncPulse(): void {
+    const lits = this.tween || this.belt ? [] : this.litDx();
+    if (lits.length === 0) {
+      // A motion pauses the pulse. Only a cleared path ends it.
+      if (!this.tween && !this.belt) {
+        this.pulse = null;
+        window.clearTimeout(this.pulseWait);
+        this.pulseWait = 0;
+      }
+      return;
+    }
+    const sig = lits.map((l) => `${l.key}:${l.points.map((p) => p.map(Math.round).join()).join(" ")}`).join("|");
+    if (this.pulse?.sig === sig) return;
+    window.clearTimeout(this.pulseWait);
+    this.pulseWait = 0;
+    this.pulse = { sig, began: performance.now() + (STILL.matches ? 0 : PULSE_DELAY_MS), lits };
   }
 
   // One flow: a dashed line along its points, the dashes moving from the
@@ -1302,7 +1446,7 @@ export class BoardLayer {
     ctx.restore();
   }
 
-  private peerHighlight(lines: [number, number][][]): void {
+  private highlight(lines: [number, number][][], colour: string, scale = 1, cap: CanvasLineCap = "round"): void {
     const ctx = this.ctx;
     const p = this.palette;
     ctx.save();
@@ -1312,10 +1456,10 @@ export class BoardLayer {
       for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
     }
     ctx.globalAlpha = p.peerHighlightAlpha;
-    ctx.lineWidth = p.peerHighlightW;
+    ctx.lineWidth = p.peerHighlightW * scale;
     ctx.lineJoin = "round";
-    ctx.lineCap = "round";
-    ctx.strokeStyle = p.peerHighlight;
+    ctx.lineCap = cap;
+    ctx.strokeStyle = colour;
     ctx.stroke();
     ctx.restore();
   }
@@ -1543,10 +1687,54 @@ export class BoardLayer {
       c.textAlign = rule.align;
       c.globalAlpha = alpha;
       c.fillStyle = ps("color").strValue;
+      if (rule.upright) {
+        this.uprightText(c, a, label, ps("color").strValue, rule.size, rule.maxW(n));
+        font = "";
+        return;
+      }
       c.fillText(this.fit(label, f, rule.maxW(n)), a.x, a.y);
+      const circuits = circuitCount(n);
+      if (!circuits || !rule.badge) return;
+      const b = rule.badge(n);
+      c.beginPath();
+      c.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      c.fillStyle = this.palette.canvas;
+      c.fill();
+      c.lineWidth = b.r > 12 ? 2 : 1.5;
+      c.strokeStyle = this.palette.countBadge;
+      c.stroke();
+      c.font = `700 ${b.size}px ${this.font}`;
+      c.textAlign = "center";
+      c.fillStyle = this.palette.countBadge;
+      c.fillText(`\u00d7${circuits}`, b.x, b.y + 0.5);
+      font = "";
     });
     c.globalAlpha = 1;
     this.ctx = ctx;
+  }
+
+  // Customer Networks: its name from bottom to top, then its number.
+  private uprightText(c: CanvasRenderingContext2D, at: { x: number; y: number }, label: string, color: string, size: number, maxW: number): void {
+    const count = this.scene.networksCount();
+    const gap = count.text ? 14 : 0;
+    c.save();
+    c.translate(at.x, at.y);
+    c.rotate(-Math.PI / 2);
+    c.textAlign = "left";
+    const w = c.measureText(label).width;
+    const total = w + gap + (count.text ? c.measureText(count.text).width : 0);
+    // A short rectangle takes the text smaller, never cut.
+    const k = Math.min(1, maxW / total);
+    c.scale(k, k);
+    c.fillStyle = color;
+    c.fillText(label, -total / 2, 0);
+    if (count.text) {
+      if (!count.lit) c.fillStyle = this.palette.tierTitle;
+      c.globalAlpha *= count.lit ? 1 : 0.7;
+      c.font = `700 ${size}px ${this.font}`;
+      c.fillText(count.text, -total / 2 + w + gap, 0);
+    }
+    c.restore();
   }
 
   // Ellipsis to `maxW`, cached per label, font and width.

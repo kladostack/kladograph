@@ -107,6 +107,11 @@ AWS is the only provider you can select. The colours for this view are in
 | Icons | `providers/aws/icons.ts` |
 | Overview decoration and its hit tests | `providers/aws/boardScene.ts` |
 | Drawing the decoration, the overview row names, and the open and close motion | `providers/aws/boardLayer.ts` |
+| The Direct Connect objects, their links, and the ranges behind them | `providers/aws/directConnect.ts` |
+| Placing the DX table in both views, its lit paths, and the pulse's timing | `providers/aws/dxTable.ts` |
+| The arrows and the pulse that move along a lit path | `providers/aws/movingTraffic.ts` |
+| Holding back pointer moves that only pass over the map | `components/pointerRest.ts` |
+| Letting the drawing loop sleep while nothing changes | `providers/aws/idleRender.ts` |
 | The security objects beside an open VPC, and which selection shows them | `providers/aws/securityObjects.ts`, `providers/aws/securityIcons.ts` |
 | What the security windows show | `providers/aws/securityGroups.ts`, `providers/aws/networkAcl.ts` |
 | Which core-table cards open together, and their colours | `providers/aws/coreCards.ts` |
@@ -127,6 +132,9 @@ AWS is the only provider you can select. The colours for this view are in
   top-level.
 - `VpnConnection` is not drawn. The customer gateway is the object. The link
   between it and the transit gateway or VPN gateway carries the connection.
+- `DirectConnectVif` is not drawn either. `DirectConnect` nodes are not drawn one
+  by one. `buildDirectConnect()` makes one object per account and location, and
+  adds Customer Networks and the circuits of accounts that are not collected.
 
 Board wiring, the grey traces, is built in the layout, not in
 `providers/aws/graphModel.ts`. Those nodes are decoration, rebuilt on every

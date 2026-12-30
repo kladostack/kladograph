@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { collectorProblems } from "./collectorStatus.ts";
-import { buildNotices, countByLevel, firstOpenLevel, NO_APP_ISSUES, pruneAcks, stampNotices, visibleNotices } from "./notices.ts";
+import { buildNotices, countByLevel, firstOpenLevel, isAcked, NO_APP_ISSUES, pruneAcks, stampNotices, visibleNotices } from "./notices.ts";
 import type { CollectorStatus } from "./types.ts";
 
 const status = (over: Partial<CollectorStatus> = {}): CollectorStatus => ({
@@ -15,6 +15,20 @@ const status = (over: Partial<CollectorStatus> = {}): CollectorStatus => ({
 
 const notices = (s: CollectorStatus, conn = { apiDown: false, streamDown: false }, app = { graph: false, filters: false, pools: false, collect: false }) =>
   buildNotices(collectorProblems(s, conn), app);
+
+test("a Direct Connect alert is an info or a warning that can be acknowledged", () => {
+  const n = notices(
+    status({
+      alerts: [
+        { kind: "dedicated-connections-not-allowed", level: "info" },
+        { kind: "dedicated-gateway-unread", level: "warning" },
+      ],
+    }),
+  );
+  assert.deepEqual(n.map((x) => x.level).sort(), ["info", "warning"]);
+  const acked = new Set(n.map((x) => x.id));
+  assert.ok(n.every((x) => isAcked(x, acked)));
+});
 
 test("each source lands on its level", () => {
   const n = notices(

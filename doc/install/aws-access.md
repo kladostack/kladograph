@@ -187,7 +187,9 @@ Ready-to-use policies are in [`deploy/iam/`](../../deploy/iam/):
 2. **Create `NetworkMapReadOnly` in every listed account.**
    - Attach `read-only-role-permissions.json`. It has describe, list, and
      get calls on EC2 networking, Transit Gateways, Elastic Load Balancing,
-     API Gateway, CloudFront, WAF, Shield, and `iam:ListAccountAliases`.
+     API Gateway, CloudFront, WAF, Shield, Direct Connect, and
+     `iam:ListAccountAliases`. The Direct Connect actions are
+     [optional](#direct-connect).
    - Use `read-only-role-trust.json` as the trust policy, with the collector
      role's ARN.
 
@@ -254,6 +256,79 @@ detach the policy.
 
 [Network ACLs and Security Groups](../user-guide/security-rules.md) shows what you
 see on the map.
+
+## Direct Connect
+
+Direct Connect is collected by default, and its permissions are optional. The
+read-only policy above already holds them. If you created the role from an
+older policy, update it with
+[`read-only-role-permissions.json`](../../deploy/iam/read-only-role-permissions.json)
+in every listed account. In local mode, your own profiles need the same
+actions. A profile with a read-only policy from AWS, such as `ReadOnlyAccess`,
+usually has them.
+
+These are the five actions, all of them read only:
+
+| Action | Used for | Without only this action |
+|---|---|---|
+| `directconnect:DescribeConnections` | The circuits | Circuits outside a LAG are missing. One that a virtual interface names shows as a dashed DX with its id |
+| `directconnect:DescribeLags` | The LAGs and their circuits | The circuits of a LAG still show, but not as a LAG. A LAG that a virtual interface names shows as a second, dashed DX with its id |
+| `directconnect:DescribeVirtualInterfaces` | What runs on each circuit, and the gateway it goes to | Circuits and Direct Connect Gateways show with no line between them |
+| `directconnect:DescribeDirectConnectGateways` | The Direct Connect Gateways | Only gateways that a Transit Gateway is attached to show, by their id |
+| `directconnect:DescribeDirectConnectGatewayAssociations` | The VPN Gateways and Transit Gateways behind each Direct Connect Gateway | Direct Connect Gateways show with no line to them |
+
+### Without the permissions
+
+A role without these actions is not an error. The rest of the account is
+collected as usual, and the map only lacks what the role cannot read. Data that
+was collected earlier is removed, so an old circuit never looks live.
+
+One notice covers all accounts and lists the missing actions. Which one appears
+depends on what the map can still see:
+
+| Notice | Level | When |
+|---|---|---|
+| Dedicated connections not collected | Info | Some role lacks an action, and nothing on the map points at a Direct Connect Gateway that could not be read |
+| Dedicated connection gateway not read | Warning | A Transit Gateway is attached to a Direct Connect Gateway, and no account's role may read that gateway. The map shows the gateway by its id, in a card named `Account not known` |
+
+[Troubleshooting](../operator-manual/troubleshooting.md#the-status-window) has
+the fix for both.
+
+To keep one kind of data out, leave its action out of the policy. AWS sends the
+BGP password in the answer about virtual interfaces, and the collector never
+reads that field, as described in
+[Security](../operator-manual/security.md#what-is-stored-and-what-is-never-stored).
+If you do not want AWS to send it at all, leave out
+`directconnect:DescribeVirtualInterfaces`.
+
+### Turn it off
+
+If you do not use Direct Connect, or do not want it on the map, turn it off. The
+collector then makes none of these calls, and no notice appears.
+
+With Helm, set this in your values file and run `helm upgrade`:
+
+```yaml
+collector:
+  directConnect: false
+```
+
+With Docker Compose, add this line to the `.env` file and start the stack again
+with `docker compose up -d`:
+
+```bash
+COLLECT_DIRECT_CONNECT=false
+```
+
+The next collection first removes every circuit, virtual interface, and Direct
+Connect Gateway from the database, for all accounts. The map then looks as if
+there were no Direct Connect. A Transit Gateway Route Table still lists a route
+whose next hop is a Direct Connect Gateway, because that route is part of the
+Route Table. To bring Direct Connect back, set the value to `true`. The next
+collection reads it again.
+
+[Direct Connect](../user-guide/dynamic-map.md#direct-connect) shows what you see
+on the map, and its [known limits](../user-guide/dynamic-map.md#known-limits).
 
 ## Next
 

@@ -41,6 +41,21 @@ import {
 import { BoardScene, INGRESS_ROW_SEL } from "./boardScene";
 import { cardHeadRule } from "./cardRules";
 import { VPC_ONLY_TIER_TITLE } from "./litRules";
+import { DX_LINK, DX_TABLE_LABELS, dxLinkKey, dxPublicKey, NETWORKS_ID, type DxNetwork } from "./directConnect";
+import {
+  detailDxFrame,
+  detailDxReserve,
+  DX_LIT_CLASS,
+  DX_PITCH,
+  overviewDxHeight,
+  overviewDxWidth,
+  planDetailDx,
+  planOverviewDx,
+  type CoreRail,
+  type DxPlan,
+  type DxTableLink,
+  type DxTableRow,
+} from "./dxTable";
 import {
   DETAIL_INGRESS_CLASS,
   SHIELD_LABEL,
@@ -497,7 +512,8 @@ interface CgwRackPlan {
 
 // Last overview wrap, reused when a tray detail opens in place. A new canvas
 // size or a full layout pass replaces it.
-let heldOverviewWrap: { w: number; canvasW: number; canvasH: number } | null = null;
+// `dxRight`: the right edge of the DX table, null without one.
+let heldOverviewWrap: { w: number; canvasW: number; canvasH: number; dxRight: number | null } | null = null;
 
 // Every board row is a `.tray-card`: CGW_BOX_W wide, padding 0, and a height
 // that is a function of the open flag. Read the style constants, never the
@@ -656,19 +672,17 @@ function cgwAccountGroups(
         return group;
       });
     // Regions sit left to right and wrap inside the account once the next
-    // region would pass the tier width.
+    // region would pass the tier width. The width is the drawn one: regions
+    // stand on the card columns, so it is more than their own widths together.
+    const cardMaxW = regionMaxW + 2 * m.insetX;
     const regionRows: CgwRegionGroup[][] = [];
     let line: CgwRegionGroup[] = [];
-    let lineW = 0;
     for (const reg of regions) {
-      const next = line.length === 0 ? reg.w : lineW + m.frameGap + reg.w;
-      if (line.length > 0 && next > regionMaxW) {
+      if (line.length > 0 && accountRowWidth([...line, reg], m) > cardMaxW) {
         regionRows.push(line);
         line = [reg];
-        lineW = reg.w;
       } else {
         line.push(reg);
-        lineW = next;
       }
     }
     if (line.length > 0) regionRows.push(line);
@@ -798,10 +812,87 @@ function planCustomerGatewayRack(
 // then keep the smallest such width. Stop at one row of cards: a card is not
 // stretched, and a tier with nothing left to put on the row stays at the screen
 // width. Opening a tray detail reuses the width from the last full pass.
+// A tier's last row line, from the tier's top. The line stays above the rule.
+function lastLineOf(plan: CgwRackPlan): number {
+  const gap = plan.metrics.frameGap;
+  const rows = plan.lines.reduce((sum, line) => sum + line.h + gap, 0) - gap;
+  return Math.min(CGW_RACK_HEAD + rows + Math.min(12, gap / 2), plan.h - 16 - CGW_RULE - 8);
+}
+
+// The board's height: the core tiers, or the DX table where it reaches lower.
+function overviewHeight(plans: readonly CgwRackPlan[], bandGap: number, dxRows: readonly DxTableRow[]): number {
+  let h = 0;
+  let end = 0;
+  plans.forEach((plan, i) => {
+    if (i > 0) h += bandGap;
+    if (i === 0 || plan.title !== VPC_ONLY_TIER_TITLE) end = h + lastLineOf(plan);
+    h += plan.h;
+  });
+  if (dxRows.length === 0 || plans.length === 0) return h;
+  const level = lastLineOf(plans[0]);
+  return Math.max(h, level + overviewDxHeight(dxRows, end - level));
+}
+
+// The DX table's objects among some nodes, and the links between shown ones.
+function dxRowsOf(nodes: readonly NodeSingular[]): DxTableRow[] {
+  return nodes
+    .filter((n) => DX_TABLE_LABELS.includes(String(n.data("nodeLabel"))))
+    .map((n) => {
+      const p = cgwProps(n);
+      const text = (v: unknown) => (typeof v === "string" ? v : "");
+      return {
+        id: n.id(),
+        kind: String(n.data("nodeLabel")),
+        accountId: text(p["accountId"]),
+        account: text(p["accountAlias"]) || text(p["accountId"]) || "unknown",
+        region: text(p["region"]),
+        name: text(p["name"]) || n.id(),
+      };
+    });
+}
+
+function dxLinksOf(cy: Core, shown: (id: string) => boolean): (DxTableLink & { networks: DxNetwork[] })[] {
+  return cy
+    .edges(`.board-link[linkKind = "${DX_LINK}"]`)
+    .map((e) => ({
+      source: e.source().id(),
+      target: e.target().id(),
+      inferred: ((e.data("carries") as string[] | undefined) ?? []).length > 0,
+      networks: (e.data("networks") as DxNetwork[] | undefined) ?? [],
+    }))
+    .filter((l) => shown(l.source) && shown(l.target));
+}
+
+// Puts a planned DX table on the board: objects, wiring, lit paths.
+function placeDxTable(cy: Core, scene: BoardScene, plan: DxPlan, links: readonly { source: string; target: string; networks: DxNetwork[] }[]): void {
+  for (const it of plan.items) scene.add("board", it.x, it.y, it.w, it.h, `chip-deco ${it.cls}`, it.data);
+  for (const [id, pos] of plan.positions) {
+    const n = cy.getElementById(id);
+    // A data write costs a style pass, so only a changed height is written.
+    if (id === NETWORKS_ID && n.data("boxH") !== plan.networksH) n.data("boxH", plan.networksH);
+    n.position(pos);
+  }
+  for (const [id, key] of plan.rowGroup) scene.rowGroup.set(id, key);
+  for (const lit of plan.lits) {
+    const xs = lit.points.map((p) => p[0]);
+    const ys = lit.points.map((p) => p[1]);
+    const x1 = Math.min(...xs);
+    const x2 = Math.max(...xs);
+    const y1 = Math.min(...ys);
+    const y2 = Math.max(...ys);
+    scene.add("board", (x1 + x2) / 2, (y1 + y2) / 2, x2 - x1 + 24, y2 - y1 + 24, `chip-deco ${DX_LIT_CLASS}`, { key: lit.key, lit });
+  }
+  scene.dxNetworks = links.map((l) => ({
+    key: l.source === NETWORKS_ID ? dxPublicKey(l.target) : dxLinkKey(l),
+    cidrs: l.networks.map((n) => n.cidr),
+  }));
+}
+
 function overviewTierWidth(
   canvasW: number,
   canvasH: number,
   trays: { title: string; items: NodeSingular[] }[],
+  dxRows: readonly DxTableRow[],
   // Isolate measures the board with its open cards, so the wrap fills the
   // canvas with them. Otherwise the all-collapsed board sets the wrap.
   open: ReadonlySet<string> = NO_OPEN_CARDS,
@@ -810,7 +901,7 @@ function overviewTierWidth(
   const overhang = BOARD_SPINE + VIA_D / 2;
   // The whole canvas is fitted: the left reserve, the board, and the right
   // margin, all in model units.
-  const margins = leftReserveWidth() + rightMarginWidth();
+  const margins = leftReserveWidth() + rightMarginWidth() + overviewDxWidth(dxRows);
   const fitW = Math.max(1, canvasW);
   const fitH = Math.max(1, canvasH - 2 * FIT_PAD);
   const screenTier = Math.max(200, fitW - overhang - margins);
@@ -819,9 +910,7 @@ function overviewTierWidth(
   const measure = (tierW: number) => {
     const plans = trays.map((tray) => planCustomerGatewayRack(tray.items, tierW, tray.title, open));
     const frameW = Math.max(tierW, ...plans.map((plan) => plan.w));
-    const h =
-      plans.reduce((sum, plan) => sum + plan.h, 0) + Math.max(0, plans.length - 1) * bandGap;
-    return { boxW: frameW + overhang + margins, h };
+    return { boxW: frameW + overhang + margins, h: overviewHeight(plans, bandGap, dxRows) };
   };
   // Width binds when the fitted box is at least as wide, relative to its
   // height, as the padded canvas. The fitted row then spans the canvas.
@@ -1659,6 +1748,7 @@ export function arrangeAws(
   scene.rowCard.clear();
   scene.rowGroup.clear();
   scene.accountFrame = null;
+  scene.dxNetworks = [];
   chipBoxRef.current = null;
   // Rows inside a collapsed card. Applied as a diff at the end, so a row whose
   // state does not change gets no style work.
@@ -1808,9 +1898,8 @@ export function arrangeAws(
     const traySpecs = [
       { label: "CustomerGateway", title: "Customer Gateways" },
       { label: "VpnGateway", title: "VPN Gateways" },
-      { label: "DirectConnectGateway", title: "Direct Connect Gateways" },
-      { label: "DirectConnect", title: "Direct Connects" },
     ];
+    const dxRows = dxRowsOf(board);
     const trayItems = [
       ...traySpecs.map((spec) => ({ title: spec.title, items: inZone([spec.label]) })),
       { title: "Master Transit Gateways", items: standalone },
@@ -1854,9 +1943,9 @@ export function arrangeAws(
         canvasW,
         canvasH,
         trayItems.filter((tray) => tray.items.length > 0),
+        dxRows,
         fitOpen ? openCards : NO_OPEN_CARDS,
       );
-    if (held == null) heldOverviewWrap = { w: totalW, canvasW, canvasH };
 
     // One shelf per tier. Bands sit in the gaps between shelves.
     type Shelf = {
@@ -1895,6 +1984,17 @@ export function arrangeAws(
       y = s.top + s.h + bandGap;
     }
     const spineX = cx - frameW / 2 - BOARD_SPINE;
+    // The DX table's right edge is the canvas's, at the zoom the fit will
+    // take: spare room falls between the two tables. An open card keeps it.
+    let dxRight = held != null ? heldOverviewWrap?.dxRight ?? null : null;
+    if (dxRows.length > 0 && dxRight === null) {
+      const margins = leftReserveWidth() + rightMarginWidth();
+      const need = BOARD_SPINE + frameW + overviewDxWidth(dxRows) + margins;
+      const measured = fitOpen ? trayPlans : shutPlans;
+      const spanned = (canvasW * overviewHeight(measured, bandGap, dxRows)) / Math.max(1, canvasH - 2 * FIT_PAD);
+      dxRight = spineX - leftReserveWidth() + Math.max(need, spanned) - rightMarginWidth();
+    }
+    heldOverviewWrap = { w: totalW, canvasW, canvasH, dxRight };
     chipBoxRef.current = {
       x1: cx - frameW / 2 - BOARD_PAD,
       y1: shelves[0].top - BOARD_PAD,
@@ -1936,7 +2036,8 @@ export function arrangeAws(
     const raisedLeads: { vx: number; y: number; x2: number; baseY: number }[] = [];
     // Objects in a collapsed card, waiting for the row line under their line.
     const tuckedPorts: { id: string; borderX: number; midY: number; vx: number }[] = [];
-    const placeCustomerGateways = (top: number, cgwPlan: CgwRackPlan, drawRule: boolean) => {
+    const placeCustomerGateways = (top: number, cgwPlan: CgwRackPlan, drawRule: boolean): { y: number; x2: number } => {
+      let last = { y: top, x2: spineX };
       const m = cgwPlan.metrics;
       const tierLeft = cx - frameW / 2;
       // The VPCs-only tier has the shared tier's cards, colours and reveal.
@@ -2179,6 +2280,7 @@ export function arrangeAws(
         let lineY = rowBottom + Math.min(12, m.frameGap / 2);
         if (isLast) lineY = Math.min(lineY, ruleY - CGW_RULE / 2 - 8);
         rowWires.push({ y: lineY, x2: rowRight });
+        last = { y: lineY, x2: rowRight };
         for (const bundle of bundles) {
           // The line between two regions is already there. An object uses it
           // when nothing else sits on its left. A new vertical is added only
@@ -2228,10 +2330,14 @@ export function arrangeAws(
           siblingGaps.push({ x, y1, y2, upper: meetsUpper, lower: meetsLower, top: r.top, bottom: r.bottom });
         }
       });
+      return last;
     };
-    shelves.forEach((s, row) => {
-      placeCustomerGateways(s.top, s.tray, row < shelves.length - 1);
-    });
+    // With a DX table the row lines that run on to it divide the tiers.
+    const tierEnds = shelves.map((s, row) => ({
+      ...placeCustomerGateways(s.top, s.tray, row < shelves.length - 1 && dxRows.length === 0),
+      title: s.tray.title,
+      items: s.items,
+    }));
     if (rowWires.length > 0) {
       const leadsAt = (x: number) => objectLeads.filter((lead) => lead.vx === x).map((lead) => lead.y);
       const spineYs = leadsAt(spineX);
@@ -2317,6 +2423,33 @@ export function arrangeAws(
         spineX,
       );
     });
+    if (dxRows.length > 0 && dxRight !== null) {
+      const linked = tierEnds.filter((t, i) => i === 0 || t.title !== VPC_ONLY_TIER_TITLE);
+      const rails = new Map<string, CoreRail>();
+      for (const t of tierEnds) {
+        for (const n of t.items) {
+          const a = anchors.get(n.id());
+          if (a) rails.set(n.id(), { ...a, lastY: t.y });
+        }
+      }
+      const shown = new Set(dxRows.map((r) => r.id));
+      const links = dxLinksOf(cy, (id) => shown.has(id) || rails.has(id));
+      const plan = planOverviewDx({
+        rows: dxRows,
+        links,
+        level: tierEnds[0].y,
+        end: Math.max(...linked.map((t) => t.y)),
+        right: dxRight,
+        spineX,
+        tierLines: linked,
+        rails,
+      });
+      placeDxTable(cy, scene, plan, links);
+      if (chipBoxRef.current) {
+        chipBoxRef.current.x2 = Math.max(chipBoxRef.current.x2, plan.x2 + BOARD_PAD);
+        chipBoxRef.current.y2 = Math.max(chipBoxRef.current.y2, plan.y2 + BOARD_PAD);
+      }
+    }
     cy.edges(".board-link").forEach((e) => {
       const kind = String(e.data("linkKind") ?? "");
       if (kind !== "own" && kind !== "edge" && kind !== "external") return;
@@ -2526,6 +2659,10 @@ function layoutAccountView(
       open: tgw && n.data("collapsed") !== true,
     });
   });
+  // Direct Connect: a container at the right edge, in a column of its own.
+  // With none, nothing is reserved and the page is unchanged.
+  const dxRows = dxRowsOf(visible.toArray() as NodeSingular[]);
+  const dxReserve = detailDxReserve(dxRows);
   const regionName = (n: NodeSingular) => String(n.data("displayLabel") ?? "");
   const shownRegions = regions.filter((r) => r.parent().empty() && r.children(".Vpc:visible").nonempty()) as NodeCollection;
   const vpcs = accountVpcRow(shownRegions);
@@ -2535,6 +2672,7 @@ function layoutAccountView(
   // A region keeps one colour in every tier, the VPC tier and its peers included.
   const regionIndex = regionIndexOf([
     ...objects.map((o) => o.region),
+    ...dxRows.map((r) => r.region),
     ...shownRegions.map(regionName),
     ...peers.map((v) => String(v.data("region") ?? "")).filter(Boolean),
   ]);
@@ -2601,19 +2739,21 @@ function layoutAccountView(
   const secured = vpcs.some((v) => v.data("collapsed") !== true && v.data("hasSecurityObjects") === true);
   const dockRoom = Math.max(1, halfRoom - (cw >= DOCK_MIN_CANVAS_W ? DETAIL_DOCK_W : 0));
   const slideAt = (tier: VpcTierPack, zoom: number) =>
-    secured ? Math.min(Math.max(0, tier.openRightW + SECURITY_ROOM - dockRoom / zoom), Math.max(0, tier.openRightW - SPINE_KEEP)) : 0;
+    secured ? Math.min(Math.max(0, tier.openRightW + SECURITY_ROOM - Math.min(dockRoom / zoom, halfRoom / zoom - dxReserve)), Math.max(0, tier.openRightW - SPINE_KEEP)) : 0;
   const openFit = (left: number, right: number, withObjects: boolean, colW: number) =>
     withObjects
       ? Math.min(
           halfRoom / Math.max(left + colW + titleRoom, 1),
           (halfRoom + dockRoom) / Math.max(left + right + SECURITY_ROOM + colW + titleRoom, 1),
           dockRoom / (SPINE_KEEP + SECURITY_ROOM),
+          (2 * halfRoom) / Math.max(left + right + SECURITY_ROOM + colW + titleRoom + dxReserve, 1),
+          halfRoom / (SPINE_KEEP + SECURITY_ROOM + dxReserve),
         )
-      : halfRoom / Math.max(Math.max(left, right) + colW + titleRoom, 1);
+      : Math.min(halfRoom / Math.max(Math.max(left, right) + colW + titleRoom, 1), halfRoom / Math.max(right + dxReserve, 1));
   const vpcFit = draftTier
     ? Math.min(
         Math.max(1, halfRoom - boneHalf) / Math.max(draftTier.leftW + colW + titleRoom, 1),
-        Math.max(1, halfRoom - boneHalf) / Math.max(draftTier.rightW, 1),
+        Math.max(1, halfRoom - boneHalf) / Math.max(draftTier.rightW + dxReserve, 1),
         openFit(draftTier.openLeftW, draftTier.openRightW, secured, colW),
       )
     : Infinity;
@@ -2626,6 +2766,11 @@ function layoutAccountView(
       return openFit(reach.left, reach.right, v.data("hasSecurityObjects") === true, reservedColW);
     }),
   );
+  // The line the DX table is centred on: the lowest core tier's, else the VPC
+  // connection line, else a place of its own under the top.
+  const dxCore = (plan: ReturnType<typeof planAccountBoard>) =>
+    objects.length > 0 ? plan.spineY2 : plan.top + (draftTier ? VPC_LINE_INSET + LINE_ROW.lit * VPC_BUNDLE_PITCH : 0);
+  const dxBand = (plan: ReturnType<typeof planAccountBoard>) => (objects.length > 0 ? plan.firstLineY + m.tierGap / 2 : plan.top);
   const zoomFor = (plan: ReturnType<typeof planAccountBoard>) => {
     const coreH = objects.length > 0 ? plan.bottom - plan.top : 0;
     const upperH = coreH + (coreH > 0 && routingH > 0 ? m.tierGap : 0) + routingH;
@@ -2636,8 +2781,17 @@ function layoutAccountView(
     // The page then takes the size that holds any one of them, open or not, so
     // a toggle does not resize it.
     const roomy = draftTier ? Math.min(pageFit(reservedH), reservedFit) : 0;
+    // The DX table: the core objects keep out of its column, and the page holds
+    // all of it.
+    const dxFit =
+      dxRows.length > 0
+        ? Math.min(
+            Math.max(1, halfRoom - boneHalf) / (Math.max(plan.rightW, routingDraft.rightW) + dxReserve),
+            pageRoom / (detailDxFrame(dxRows, dxCore(plan), dxBand(plan), m.groupHead).y2 - plan.top),
+          )
+        : 1;
     // Never blown up past natural size: a near-empty page stays at 1.
-    return Math.min(1, sideRoom / Math.max(w, 1), Math.max(capped, roomy));
+    return Math.min(1, sideRoom / Math.max(w, 1), dxFit, Math.max(capped, roomy));
   };
 
   // Objects per row, both sides together: the count the page can draw largest.
@@ -2724,7 +2878,68 @@ function layoutAccountView(
     nextTop = routing.bottom + m.tierGap;
   }
 
-  if (!tier) return;
+  if (dxRows.length > 0) {
+    const shown = new Set(dxRows.map((r) => r.id));
+    const links = dxLinksOf(cy, (id) => shown.has(id) || plan.litStubs.has(id));
+    const core = dxCore(plan);
+    const joined = objects.length > 0 || tier !== null;
+    const dxPlan = planDetailDx({
+      rows: dxRows,
+      links,
+      core,
+      band: dxBand(plan),
+      right: pageW,
+      spineX,
+      groupHead: m.groupHead,
+      colGap: m.colGap,
+      stubs: plan.litStubs,
+      regionIndex,
+      joined,
+    });
+    placeDxTable(cy, scene, dxPlan, links);
+    // The last tier's backbone runs on to the lowest of the three lines.
+    if (joined && busY !== null && busY <= core && !tier && !routing) for (const x of busXs) vLine(x, busY, core + DX_PITCH, MAIN_BACKBONE);
+  }
+
+  // Where each object meets the middle wiring, for its route lits.
+  const anchors = new Map<string, RouteAnchor>();
+  for (const [id, st] of plan.litStubs) anchors.set(id, { x: st.x, attachY: st.plateBottom, lineY: st.lineY });
+  if (routing) for (const [id, st] of routing.litStubs) anchors.set(id, { x: st.x, attachY: st.plateBottom, lineY: st.lineY });
+  // Route lits: every direct relation between two objects on the page, along
+  // the middle wires (internet traffic on its own lines). One per pair.
+  // A protection (a web ACL or Shield to what it protects) is a protected
+  // route: the layer draws the green sheath under it.
+  const route = (id: string, a: string, b: string, points: [number, number][], peering = false, protect = id.startsWith("ingress-protect|")) => {
+    const xs = points.map((p) => p[0]);
+    const ys2 = points.map((p) => p[1]);
+    const fx1 = Math.min(...xs);
+    const fx2 = Math.max(...xs);
+    const fy1 = Math.min(...ys2);
+    const fy2 = Math.max(...ys2);
+    scene.add("board", (fx1 + fx2) / 2, (fy1 + fy2) / 2, fx2 - fx1 + 8, fy2 - fy1 + 8, `chip-deco ${ROUTE_LIT_CLASS}`, { edgeId: id, a, b, points, peering, protect });
+  };
+  const pairs = new Set<string>();
+  const routeLinks = () =>
+    cy.edges(".board-link, .chip-link, .HAS_ROUTE_TABLE, .EGRESS_TO, .INGRESS_TO, .VPC_PEERS_WITH, .ROUTES_TO").forEach((e) => {
+      const a = e.source().id();
+      const b = e.target().id();
+      const pa = anchors.get(a);
+      const pb = anchors.get(b);
+      if (!pa || !pb || a === b) return;
+      const key = [a, b].sort().join("|");
+      if (pairs.has(key)) return;
+      pairs.add(key);
+      // A VPC peering (or a route to a peer VPC) is highlighted when lit.
+      const peering = e.hasClass("VPC_PEERS_WITH") || (e.hasClass("ROUTES_TO") && e.target().hasClass("Vpc"));
+      route(e.id(), a, b, routePath(pa, pb, spineX), peering);
+    });
+
+  if (!tier) {
+    // No VPC on the page: the core objects' own links still light beside the
+    // DX table's paths.
+    if (dxRows.length > 0) routeLinks();
+    return;
+  }
   // VPC tier: split around the backbone like the core table. The connection
   // line is above the VPCs, and every lead comes down onto a VPC's top edge.
   const tierTop = nextTop;
@@ -2777,10 +2992,6 @@ function layoutAccountView(
       .find((x) => order.includes(x.target().id()));
     return e ? e.target().id() : null;
   };
-  // Where each object meets the middle wiring, for its route lits.
-  const anchors = new Map<string, RouteAnchor>();
-  for (const [id, st] of plan.litStubs) anchors.set(id, { x: st.x, attachY: st.plateBottom, lineY: st.lineY });
-  if (routing) for (const [id, st] of routing.litStubs) anchors.set(id, { x: st.x, attachY: st.plateBottom, lineY: st.lineY });
   // Route lits drawn on their own paths (internet traffic), by edge or route id.
   const ownPaths = new Map<string, { a: string; b: string; points: [number, number][] }>();
   const vpcLeads = new Map<string, { x: number; top: number }>();
@@ -2988,37 +3199,11 @@ function layoutAccountView(
     if (busY !== null) vLine(busX(k), busY, busEnd[k], MAIN_BACKBONE);
   }
 
-  // Route lits: every direct relation between two objects on the page, along
-  // the middle wires (internet traffic on its own lines). One per pair.
-  // A protection (a web ACL or Shield to what it protects) is a protected
-  // route: the layer draws the green sheath under it.
-  const route = (id: string, a: string, b: string, points: [number, number][], peering = false, protect = id.startsWith("ingress-protect|")) => {
-    const xs = points.map((p) => p[0]);
-    const ys2 = points.map((p) => p[1]);
-    const fx1 = Math.min(...xs);
-    const fx2 = Math.max(...xs);
-    const fy1 = Math.min(...ys2);
-    const fy2 = Math.max(...ys2);
-    scene.add("board", (fx1 + fx2) / 2, (fy1 + fy2) / 2, fx2 - fx1 + 8, fy2 - fy1 + 8, `chip-deco ${ROUTE_LIT_CLASS}`, { edgeId: id, a, b, points, peering, protect });
-  };
-  const pairs = new Set<string>();
   for (const [id, r] of ownPaths) {
     pairs.add([r.a, r.b].sort().join("|"));
     route(id, r.a, r.b, r.points);
   }
-  cy.edges(".board-link, .chip-link, .HAS_ROUTE_TABLE, .EGRESS_TO, .INGRESS_TO, .VPC_PEERS_WITH, .ROUTES_TO").forEach((e) => {
-    const a = e.source().id();
-    const b = e.target().id();
-    const pa = anchors.get(a);
-    const pb = anchors.get(b);
-    if (!pa || !pb || a === b) return;
-    const key = [a, b].sort().join("|");
-    if (pairs.has(key)) return;
-    pairs.add(key);
-    // A VPC peering (or a route to a peer VPC) is highlighted when lit.
-    const peering = e.hasClass("VPC_PEERS_WITH") || (e.hasClass("ROUTES_TO") && e.target().hasClass("Vpc"));
-    route(e.id(), a, b, routePath(pa, pb, busX("lit")), peering);
-  });
+  routeLinks();
 
   // Traffic between a route table and a VPC, lit on a click: egress on the
   // egress wires, ingress on the ingress wires, every table sharing its

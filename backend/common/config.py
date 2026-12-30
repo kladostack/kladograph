@@ -66,6 +66,10 @@ class Settings(BaseSettings):
     # none of those calls, and the next scan of each account removes what an
     # earlier scan stored.
     collect_security_rules: bool = Field(default=False, alias="COLLECT_SECURITY_RULES")
+    # Direct Connect circuits, interfaces, and gateways. Off makes none of those
+    # calls, reads none of their sample files, and the next scan of each account
+    # removes what is stored, so the map looks as if there were none.
+    collect_direct_connect: bool = Field(default=True, alias="COLLECT_DIRECT_CONNECT")
 
     # --- Collector ---
     # 0 is manual: the collector waits for Collect now in the map.

@@ -20,7 +20,6 @@ each account is a card in it.
 |---|---|
 | Customer Gateways | Your side of each VPN Connection |
 | VPN Gateways | The AWS end of a VPN Connection, attached to a VPC |
-| Direct Connect Gateways, Direct Connects | Direct Connect, once it is collected in a future release |
 | Master Transit Gateways | Transit Gateways in the account that owns them |
 | Shared Transit Gateways | The copy of a Transit Gateway in each account it is shared with |
 | `No Transit Gateway (VPCs Only)` | Accounts that have VPCs and no Transit Gateway. Each card shows the account's regions and no objects |
@@ -39,6 +38,64 @@ On the left, the ingress side lists what exposes or protects an account. It
 has the tiers Load Balancers, API Gateways, WAF Regional, CloudFront, and
 WAF Global. AWS Shield sits beside what it protects. The ingress side fills
 in when you hover or open a Transit Gateway card.
+
+### Direct Connect
+
+When your accounts use Direct Connect, it has its own table on the right. The
+table is not there when none of your accounts do, when the collector's role
+[may not read it](../install/aws-access.md#without-the-permissions), or when its
+collection is [turned off](../install/aws-access.md#turn-it-off).
+
+**This is a preview.** It was built and tested with sample data and the published
+description of the AWS API, not yet with real circuits. If your map differs from
+what AWS shows, please
+[open an issue](https://github.com/kladostack/kladograph/issues), without real
+account ids or addresses.
+
+![The path of one circuit, lit from the VPN Gateways to Customer Networks](images/direct-connect.png)
+
+| Column | Holds |
+|---|---|
+| DXGWs | Direct Connect Gateways |
+| DXs | Your circuits, one object for each location. A green `×2` means two circuits there |
+| Customer Networks | Your own networks behind the circuits, with the number of known address ranges |
+
+For example, to see what depends on one location, hover its DX. The path lights
+from the VPN Gateways and Transit Gateways that use it to Customer Networks.
+After 3 seconds a green pulse runs along it. Customer Networks then shows how many
+of the ranges that path reaches, such as `2 of 8`.
+
+Click a DX to list its connections, its virtual interfaces, and the networks
+behind it in the Resource Detail window. AWS does not report those networks with
+Direct Connect, so the map reads them from your routes. A range marked
+`may come through the VPN` belongs to a VPN Gateway that also has a VPN
+Connection, and AWS does not say which of the two brings it.
+
+A dashed DX named by its id belongs to an account that is not collected, or the
+collector's role may not read it. A dashed line is a VPN Connection that runs over
+a public virtual interface. The map works that out from the address of the Customer
+Gateway.
+
+An account's own page shows the same table for the circuits that its gateways
+reach, as described in [Account view](account-view.md#direct-connect).
+
+#### Known limits
+
+- **Collected regions only.** A circuit belongs to a region. It shows only when
+  that region is one of the
+  [collected regions](../operator-manual/configuration.md#collector), even when
+  the networks behind it are used elsewhere.
+- **State of the last collection.** The states of circuits, virtual interfaces,
+  and BGP are as old as the last collection. The map is no monitoring tool.
+- **Networks come from routes.** A network that no collected Route Table names is
+  missing. Without any known network, Customer Networks has no number.
+- **A Transit Gateway needs its owner.** The networks behind a Transit Gateway are
+  known only when the account that owns it is collected.
+- **Cloud WAN is not drawn.** A Direct Connect Gateway lists its Cloud WAN core
+  networks in the Resource Detail window.
+- **VPN over a public virtual interface.** AWS does not report it, so the map can
+  miss one or show one that takes another way.
+- **Dynamic map only.** The Account tree and IPAM do not show Direct Connect.
 
 ### Open a card
 
@@ -84,6 +141,7 @@ lights. Every kind of line is also in the **Legend**.
 | Connection | Orange line | A direct relation between two objects on the hovered or clicked path |
 | Protected path | Orange line in a green glow | A route to or from an object protected by a WAF web ACL or AWS Shield |
 | VPC peering | Thick orange line | In the account view, a lit VPC peering, or a route to a peer VPC |
+| Direct Connect | Thick orange line with a green pulse | A lit path to your own networks. It is dashed when the map worked it out from addresses |
 | Egress | Blue moving arrows | On a click, traffic from a VPC or Subnet up to its Route Table |
 | Ingress | Green moving arrows | On a click, traffic from a Route Table down to a VPC or Subnet |
 | Physical wiring | Thin grey line, with a dot where two meet | Idle wiring, not lit |

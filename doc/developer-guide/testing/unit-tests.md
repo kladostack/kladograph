@@ -21,7 +21,9 @@ temporary folder.
 | Sign-in from the map, the collector's SSO cache | `test_sso_login.py`, `test_sso_cache.py` |
 | Collector status | `test_collector_status.py` |
 | Sample files, dump and feed, the stored-field keep-lists | `test_sample_dump.py`, `test_feed_local.py`, `test_sample_fields.py` |
+| Secrets that are never parsed, logged, or asked for in an IAM policy | `test_response_filter.py`, `test_secret_canaries.py`, `test_logging.py` |
 | Network ACLs and security groups, on and off, and with a denied call | `test_security_rules.py` |
+| Direct Connect, one test per way to connect, the setting, denied calls, and the fake items against botocore's model | `test_direct_connect.py` |
 | Schema, graph writes, settings | `test_schema.py`, `test_topology.py`, `test_filters.py`, `test_ipam_*.py` |
 
 Useful options:
@@ -46,7 +48,8 @@ npm test
 
 The tests are the `*.test.ts` files next to the code in `frontend/src/`. They
 test the map's logic, not the screen. They cover turning the graph into map
-elements, the layout, what a hover or a click lights, the account filters,
+elements, the layout, what a hover or a click lights, the Direct Connect table
+and its moving traffic, how pointer moves are held back, the account filters,
 the account tree and IPAM models, address math, the toolbar notices, and the collection control's states.
 They run with Node's own test runner, so there is no test framework to learn.
 A test file looks like this:

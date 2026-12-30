@@ -46,6 +46,11 @@ ACTIONS: dict[str, str] = {
     "ListWebACLs": "wafv2:ListWebACLs",
     "DescribeSubscription": "shield:DescribeSubscription",
     "ListProtections": "shield:ListProtections",
+    "DescribeConnections": "directconnect:DescribeConnections",
+    "DescribeLags": "directconnect:DescribeLags",
+    "DescribeVirtualInterfaces": "directconnect:DescribeVirtualInterfaces",
+    "DescribeDirectConnectGateways": "directconnect:DescribeDirectConnectGateways",
+    "DescribeDirectConnectGatewayAssociations": "directconnect:DescribeDirectConnectGatewayAssociations",
 }
 
 # Calls made only with COLLECT_SECURITY_RULES. Their policy is optional and on
@@ -86,12 +91,22 @@ LOAD_BALANCERS = "load-balancers"
 REST_APIS = "rest-apis"
 HTTP_APIS = "http-apis"
 WAF = "waf"
+DX_LAGS = "direct-connect-lags"
+DX_CONNECTIONS = "direct-connect-connections"
+DX_INTERFACES = "direct-connect-interfaces"
+DX_GATEWAYS = "direct-connect-gateways"
+DX_ASSOCIATIONS = "direct-connect-associations"
 
 # Parts read once per account, not once per region.
-_GLOBAL_PARTS = {CLOUDFRONT, WAF_GLOBAL, SHIELD}
+_GLOBAL_PARTS = {CLOUDFRONT, WAF_GLOBAL, SHIELD, DX_GATEWAYS, DX_ASSOCIATIONS}
+
+# Parts a role may leave out. A denied call is no problem of the account, and it
+# keeps nothing: a circuit nobody can read any more must not look live.
+OPTIONAL_PARTS = frozenset({DX_LAGS, DX_CONNECTIONS, DX_INTERFACES, DX_GATEWAYS, DX_ASSOCIATIONS})
 
 # Denied part -> other parts whose rows are built from its answer. Without it
-# they write fewer links than there are, so their old rows are kept too.
+# they write fewer links than there are, so their old rows are kept too. A part in
+# OPTIONAL_PARTS has no row here.
 KEPT_WITH: dict[str, tuple[str, ...]] = {
     TGWS: (TGW_PEERINGS, TGW_ROUTE_TABLES),
     TGW_ATTACHMENTS: (SUBNETS, TGW_ROUTE_TABLES),
@@ -114,6 +129,8 @@ def section(part: str, region: str) -> str:
 
 
 def kept_sections(part: str, region: str) -> list[str]:
+    if part in OPTIONAL_PARTS:
+        return []
     return [section(p, region) for p in (part, *KEPT_WITH.get(part, ()))]
 
 

@@ -17,6 +17,7 @@ import logging
 import time
 import uuid
 from collections import defaultdict
+from collections.abc import Iterable, Sequence
 
 from common import ipam_reservations, memgraph
 from common.schema import NODE_ID_KEYS
@@ -84,6 +85,40 @@ def graph_is_empty(provider: str) -> bool:
         provider=provider,
     )
     return not rows
+
+
+def remove_parts(
+    provider: str, labels: Sequence[str], parts: Iterable[str], previews: Sequence[str], containers: Sequence[str]
+) -> None:
+    """Delete what a part of the scan that is turned off left behind, for every account.
+
+    Pruning is not enough: a row can belong to an account that is not collected.
+    ``labels`` are the part's own and always go. Of links and ``previews``, only
+    rows that no other part wrote go. Of ``containers``, only those that are then
+    empty too.
+    """
+    only_these = (
+        "size(coalesce(x._sections, [])) > 0 "
+        "AND all(s IN x._sections WHERE any(p IN $parts WHERE s = p OR s ENDS WITH '/' + p))"
+    )
+    # In this order: a container is empty once its links are gone.
+    steps = [
+        *((f"(x:{label})", "true") for label in labels),
+        ("()-[x]->()", only_these),
+        *((f"(x:{label})", only_these) for label in previews),
+        *((f"(x:{label})", f"degree(x) = 0 AND {only_these}") for label in containers),
+    ]
+    params = {"provider": provider, "parts": list(parts)}
+    removed = 0
+    for pattern, condition in steps:
+        where = f"MATCH {pattern} WHERE x.provider = $provider AND {condition}"
+        found = memgraph.run_read(f"{where} RETURN count(x) AS c", **params)[0]["c"]
+        if found:
+            memgraph.run_write(f"{where} {'DELETE' if '-[' in pattern else 'DETACH DELETE'} x", **params)
+            removed += found
+    if removed:
+        logger.info("Removed %d rows of a part that is turned off", removed)
+        _write_meta(uuid.uuid4().hex)
 
 
 def _write_nodes(topo: Topology, run_id: str, account_id: str) -> None:

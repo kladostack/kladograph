@@ -153,6 +153,11 @@ def test_the_net_covers_plain_types() -> None:
     assert body == {"VpcId": "vpc-1", "Nested": [{}], "Tags": [{"Key": "Name", "Value": "core"}]}
 
 
+def test_a_secret_tag_is_dropped_whatever_case_its_field_names_have() -> None:
+    tags = [{"key": "vpn-password", "value": PLACEHOLDER}, {"key": "Name", "value": "core"}]
+    assert safe_item("Vpc", {"tags": tags}) == {"tags": [{"key": "Name", "value": "core"}]}
+
+
 def test_ordinary_words_are_not_treated_as_secrets() -> None:
     item = {"VpcId": "vpc-1", "Note": "Basic authentication required", "KeyName": "core"}
     assert safe_item("Vpc", item) == item

@@ -76,11 +76,12 @@ export interface CollectorPendingLogin {
   expiresAt: number;
 }
 
-// Something critically broken, or one informational note. A kind and a level
-// only: the wording is the UI's (ALERT_TEXT in collectorStatus.ts).
+// Something critically broken, missing, or one informational note. A kind and a
+// level, and the permissions it is about if any: the wording is the UI's (ALERT_TEXT in collectorStatus.ts).
 export interface CollectorAlert {
   kind: string;
-  level: "critical" | "info";
+  level: "critical" | "warning" | "info";
+  actions?: string[];
 }
 
 export interface CollectorStatus {

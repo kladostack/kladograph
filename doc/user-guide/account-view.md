@@ -43,6 +43,24 @@ When your install collects them, a selected Subnet shows two icons right of the
 open VPC. The shield opens its Security Groups, and the checklist opens its
 Network ACL. [Network ACLs and Security Groups](security-rules.md) explains both.
 
+## Direct Connect
+
+When the account's gateways reach Direct Connect, or the account owns a circuit or
+a Direct Connect Gateway, a dashed box at the right edge shows it. The box has the
+same columns as [the overview](dynamic-map.md#direct-connect), which are DXGWs,
+DXs, and Customer Networks. It holds only what this account reaches or owns.
+
+![A selected Subnet of an open VPC, with its Direct Connect path lit](images/direct-connect-account.png)
+
+For example, to see which circuits a Subnet depends on, open its VPC and click the
+Subnet. The path lights from its Transit Gateway and VPN Gateways to Customer
+Networks. After 3 seconds a green pulse runs along it. Hover an object to see its
+account and region as a box around it.
+
+An open Resource Detail window covers part of the box. Roll the window up, or hold
+Alt to see through it. Direct Connect is a preview, with these
+[known limits](dynamic-map.md#known-limits).
+
 ## The ingress column
 
 Left of the VPCs, the ingress column shows what exposes or protects the

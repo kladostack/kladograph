@@ -67,7 +67,7 @@ const ROOT_CAUSES = new Set(["api-unreachable", "database-unreachable", "databas
 const WARNING_ALERTS = new Set(["live-updates-lost"]);
 
 function alertNotice(a: AlertView): Notice {
-  const level: NoticeLevel = a.level === "info" ? "info" : WARNING_ALERTS.has(a.kind) ? "warning" : "error";
+  const level: NoticeLevel = a.level !== "critical" ? a.level : WARNING_ALERTS.has(a.kind) ? "warning" : "error";
   return {
     id: `alert:${a.kind}`,
     level,

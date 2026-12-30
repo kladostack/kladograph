@@ -54,6 +54,20 @@ white row inside an account card.
 | Region card on a hover or click path, in the core and ingress tables | fill `#E3EDE3`, as a clicked region, and border `#C2410C` at width 2.5 |
 | Divider between ingress tiers | `#1e293b` at 90% opacity, 4px, the width of the ingress table |
 
+The DX table uses the same rows, cards, and wires, with these additions:
+
+| Use | Light | Dark |
+|---|---|---|
+| `×N` badge, its ring and its number, on a ground of the canvas colour | `#15803D` | `#4ADE80` |
+| Lit Direct Connect path, both views | The lit route under a band like the VPC peering one, `dxHighlight`, `#8B5A2B` at 55% | `dxHighlight`, `#A9743F` at 55% |
+| Pulse, a ball with a fading tail | `protectSheath` with `protectGlow` | The same roles |
+| DX of an account that is not collected | Dashed border, muted icon and text | The same |
+| Border of the detailed view's container | Idle wiring, dashed, 2px | The same |
+
+In the detailed view the line is 3.5 wide, the band 16, and the ball as wide as
+a protected route. In the overview the line is as wide as every lit route there,
+which is 8, and the band and the ball are 1.6 times larger.
+
 Opening a card lights nothing. Only a hover or a click on an object or a
 region card lights its path.
 
@@ -158,7 +172,7 @@ peerings sharing a wire never stack.
 | Outline of a collapsed VPC on a lit peering in the ingress map, `imap-peer` with `peerHighlight` | `#8B5A2B` | `#A9743F` |
 
 Settings, General, Route colours can replace the egress and ingress traffic
-colours, the VPC peering highlight, and the protected route's sheath, for
+colours, the VPC peering and Direct Connect highlights, and the protected route's sheath, for
 every theme. The sheath's glow follows the chosen colour. The values above are
 the defaults.
 

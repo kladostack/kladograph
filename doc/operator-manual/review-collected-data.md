@@ -9,7 +9,8 @@ The files hold what the map stores. That is ids, names, states, addresses, and w
 connects to what. They never hold credentials, keys, tokens, WAF rule contents, or
 policies, because the collector filters every item before it is written. The rules
 of Network ACLs and Security Groups are in the files only when
-`COLLECT_SECURITY_RULES` is `true`. The
+`COLLECT_SECURITY_RULES` is `true`. Direct Connect is in them unless
+`COLLECT_DIRECT_CONNECT` is `false`. The
 [Security](security.md#what-is-stored-and-what-is-never-stored) page lists what is
 never stored.
 
@@ -80,6 +81,15 @@ keeps them.
   "accountId": "999990000001",
   "region": "eu-central-1"
 }
+```
+
+To check that no BGP password was kept, read the Direct Connect files. This prints
+the field names of every virtual interface, without their values. `authKey` and
+`customerRouterConfig` are not among them:
+
+```bash
+jq -r '[paths | map(strings) | join(".")] | unique[]' \
+  .local/aws-resource-samples/*-DirectConnectVif-*.json | sort -u
 ```
 
 ## Show files on a machine without AWS access

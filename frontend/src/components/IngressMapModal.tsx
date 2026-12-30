@@ -25,6 +25,7 @@ import { beltCopies, beltDuration, beltOrder, beltStep, easeInOutCubic } from ".
 import type { Theme } from "../theme";
 import type { GraphNode } from "../types";
 import { attachCanvasWheel } from "./canvasWheel";
+import { attachPointerRest } from "./pointerRest";
 import { attachCanvasScroll } from "./canvasScroll";
 import { FitGlyph } from "./FitGlyph";
 import { MoonGlyph, SunGlyph } from "./Toolbar";
@@ -154,6 +155,7 @@ export default function IngressMapModal({ target, theme, routeColors, font, onSe
       return b ? { x1: -b.half, x2: b.half, y1: b.y1, y2: b.y2 } : null;
     });
     const detachWheel = attachCanvasWheel(host, cy, scroll.clamp);
+    const detachRest = attachPointerRest(host);
 
     let openVpc = target.openVpc;
     // The VPCBelt: the row's order, the open VPC in the middle.
@@ -546,6 +548,7 @@ export default function IngressMapModal({ target, theme, routeColors, font, onSe
       host.classList.remove(BELT_CLASS);
       host.removeEventListener("mouseleave", onLeave);
       detachWheel();
+      detachRest();
       scroll.detach();
       observer.disconnect();
       cancelAnimationFrame(frame);

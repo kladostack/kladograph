@@ -5,6 +5,7 @@ import type {
   CollectorPendingLogin,
   CollectorStatus,
 } from "./types";
+import { lacking } from "./alertActions";
 import { PROVIDER_ALERT_NOTES } from "./providers/alertNotes";
 
 // Accounts that one sign-in fixes: every account of an SSO session that needs a login.
@@ -39,7 +40,7 @@ export interface CollectorProblems {
   skipped: CollectorAccountStatus[];
   // Accounts, owners, and permission groups above; alerts are counted apart.
   count: number;
-  // Critical alerts first, then the informational ones.
+  // Critical alerts first, then the warnings, then the informational ones.
   alerts: AlertView[];
   critical: AlertView[];
   info: AlertView[];
@@ -155,6 +156,16 @@ export const ALERT_TEXT: Record<string, AlertText> = {
     title: "Only one account collected",
     note: () => "The default profile has credentials and no accounts are listed, so only its account is collected. To collect more, list the accounts.",
   },
+  "dedicated-connections-not-allowed": {
+    title: "Dedicated connections not collected",
+    note: (status) =>
+      `The collector may not read dedicated connections to your own network. If you have none, acknowledge this note.${lacking(status, "dedicated-connections-not-allowed")}`,
+  },
+  "dedicated-gateway-unread": {
+    title: "Dedicated connection gateway not read",
+    note: (status) =>
+      `A gateway for dedicated connections exists, but the collector may not read its details.${lacking(status, "dedicated-gateway-unread")}`,
+  },
   "waiting-first-scan": {
     title: "Waiting for the first collection",
     note: () => "The collector has not finished its first collection yet. The map fills in once it does.",
@@ -207,15 +218,16 @@ export function collectorAlerts(status: CollectorStatus | null, conn: Connection
     if (seen.has(a.kind)) continue;
     seen.add(a.kind);
     const text = ALERT_TEXT[a.kind] ?? UNKNOWN_ALERT;
+    const note = PROVIDER_ALERT_NOTES[status?.provider ?? ""]?.[a.kind] ?? text.note;
     views.push({
       kind: a.kind,
-      level: a.level === "info" ? "info" : "critical",
+      level: a.level === "info" || a.level === "warning" ? a.level : "critical",
       title: text.title,
-      note: PROVIDER_ALERT_NOTES[status?.provider ?? ""]?.[a.kind] ?? text.note(status),
+      note: typeof note === "string" ? note : note(status),
       at: conn.apiDown ? undefined : alertTime(a.kind, status),
     });
   }
-  return [...views.filter((a) => a.level === "critical"), ...views.filter((a) => a.level === "info")];
+  return (["critical", "warning", "info"] as const).flatMap((level) => views.filter((a) => a.level === level));
 }
 
 function permissionGroups(accounts: CollectorAccountStatus[]): CollectorPermissionGroup[] {

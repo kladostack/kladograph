@@ -31,6 +31,8 @@ export type OverviewLink = {
   source: string;
   target: string;
   kind: string;
+  // Direct Connect only: the customer gateways of the VPNs the link carries.
+  carries?: readonly string[];
 };
 
 export function overviewTier(label: string, tgwMode?: string): number {
@@ -41,10 +43,6 @@ export function overviewTier(label: string, tgwMode?: string): number {
       return 1;
     case "VpnGateway":
       return 2;
-    case "DirectConnectGateway":
-      return 3;
-    case "DirectConnect":
-      return 4;
     default:
       return 0;
   }

@@ -32,8 +32,11 @@ In every account and region, the collector reads VPCs, Subnets, Availability
 Zones, Internet Gateways and NAT Gateways, VPC peerings, Transit Gateways with
 their attachments, Route Tables and peerings, VPN Gateways and VPN
 Connections, Customer Gateways, Load Balancers, API Gateways, CloudFront
-distributions, WAF web ACLs, and Shield protections. VPC Route Tables and VPC endpoints are read to work out what
-connects to what. What is never stored is in
+distributions, WAF web ACLs, Shield protections, and Direct Connect circuits,
+virtual interfaces, and Gateways. Direct Connect Gateways are global, so they are
+read once per account. VPC Route Tables and VPC endpoints are read to work out what
+connects to what. Network ACLs and Security Groups are read only when
+[turned on](install/aws-access.md#network-acls-and-security-groups). What is never stored is in
 [Security](operator-manual/security.md).
 
 ## A collection cycle

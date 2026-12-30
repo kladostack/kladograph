@@ -64,6 +64,14 @@ NODE_ID_KEYS: dict[str, str] = {
     # prefix list under the same id.
     "SecurityGroup": "nodeId",
     "PrefixList": "nodeId",
+    # Two accounts can see one circuit or interface (hosted). It keeps AWS's id,
+    # as an attachment does, and belongs to its real owner. A connection, or a
+    # LAG with its circuits, is one DirectConnect.
+    "DirectConnect": "directConnectId",
+    # Global: it has no region.
+    "DirectConnectGateway": "directConnectGatewayId",
+    # A virtual interface. Never drawn, like a VpnConnection.
+    "DirectConnectVif": "vifId",
 }
 
 # Labels /graph leaves out: there can be thousands, and the map reads them for
@@ -127,3 +135,7 @@ REL_USES_SECURITY_GROUP = "USES_SECURITY_GROUP"
 REL_REFERENCES = "REFERENCES"
 REL_USES = "USES"
 REL_CONNECTS = "CONNECTS"
+# A Direct Connect circuit or LAG and the virtual interfaces on it.
+REL_HAS_VIF = "HAS_VIF"
+# A Direct Connect gateway and a VPN or transit gateway behind it.
+REL_ASSOCIATES_WITH = "ASSOCIATES_WITH"

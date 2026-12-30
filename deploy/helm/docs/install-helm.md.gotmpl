@@ -203,6 +203,24 @@ Organizations. The list then changes without a `helm upgrade`.
 The collector reads the list at the start of every collection, so it needs no
 restart. When both settings are there, `accounts` is ignored.
 
+## Choose what is collected
+
+Two settings add or leave out a part of the network:
+
+```yaml
+collector:
+  securityRules: true      # Network ACLs and Security Groups, off by default
+  directConnect: false     # Direct Connect, on by default
+```
+
+| Setting | Permissions |
+|---|---|
+| `collector.securityRules` | Needs [one more policy](../aws-access.md#network-acls-and-security-groups) |
+| `collector.directConnect` | In the read-only policy, and [optional](../aws-access.md#direct-connect). Without them the map shows a notice |
+
+After you turn one of them off, the next collection removes its data from the
+database.
+
 ## Database
 
 | Option | Values | Use it when |

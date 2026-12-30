@@ -141,7 +141,86 @@ _WAF_RULE = {
     "Statement": _kind,
 }
 
+# Direct Connect returns the BGP password and router configuration beside these,
+# and writes a tag as key and value in lowercase. The same fields as in
+# PARSED_MEMBERS (response_filter.py).
+_DX_TAGS = [{"key": True, "value": True}]
+_DX_CIDRS = [{"cidr": True}]
+_DX_CONNECTION = {
+    "connectionId": True,
+    "connectionName": True,
+    "connectionState": True,
+    "location": True,
+    "bandwidth": True,
+    "ownerAccount": True,
+    "region": True,
+    "lagId": True,
+    "vlan": True,
+    "awsDeviceV2": True,
+    "tags": _DX_TAGS,
+}
+
 KEEP: dict[str, dict[str, Any]] = {
+    "DirectConnectConnection": _DX_CONNECTION,
+    "DirectConnectLag": {
+        "lagId": True,
+        "lagName": True,
+        "lagState": True,
+        "location": True,
+        "connectionsBandwidth": True,
+        "ownerAccount": True,
+        "region": True,
+        "connections": [_DX_CONNECTION],
+        "awsDeviceV2": True,
+        "tags": _DX_TAGS,
+    },
+    "DirectConnectVif": {
+        "virtualInterfaceId": True,
+        "virtualInterfaceName": True,
+        "virtualInterfaceType": True,
+        "virtualInterfaceState": True,
+        "connectionId": True,
+        "vlan": True,
+        "ownerAccount": True,
+        "region": True,
+        "virtualGatewayId": True,
+        "directConnectGatewayId": True,
+        "asn": True,
+        "asnLong": True,
+        "amazonSideAsn": True,
+        "addressFamily": True,
+        "amazonAddress": True,
+        "customerAddress": True,
+        "bgpPeers": [
+            {
+                "asn": True,
+                "asnLong": True,
+                "addressFamily": True,
+                "amazonAddress": True,
+                "customerAddress": True,
+                "bgpPeerState": True,
+                "bgpStatus": True,
+            }
+        ],
+        "routeFilterPrefixes": _DX_CIDRS,
+        "tags": _DX_TAGS,
+    },
+    "DirectConnectGateway": {
+        "directConnectGatewayId": True,
+        "directConnectGatewayName": True,
+        "directConnectGatewayState": True,
+        "amazonSideAsn": True,
+        "ownerAccount": True,
+        "tags": _DX_TAGS,
+    },
+    "DirectConnectGatewayAssociation": {
+        "associationId": True,
+        "associationState": True,
+        "directConnectGatewayId": True,
+        "associatedGateway": {"id": True, "type": True, "ownerAccount": True, "region": True},
+        "associatedCoreNetwork": {"id": True, "ownerAccount": True},
+        "allowedPrefixesToDirectConnectGateway": _DX_CIDRS,
+    },
     "CloudFront": {
         "Id": True,
         "Aliases": {"Items": True},
@@ -181,6 +260,8 @@ KEEP: dict[str, dict[str, Any]] = {
             "StaticRoutesOnly": True,
             "LocalIpv4NetworkCidr": True,
             "RemoteIpv4NetworkCidr": True,
+            "OutsideIpAddressType": True,
+            "TransportTransitGatewayAttachmentId": True,
             "TunnelOptions": [{"OutsideIpAddress": True}],
         },
     },
@@ -293,7 +374,8 @@ PLAIN_TYPES: frozenset[str] = frozenset(
 
 
 def _is_secret_tag(item: Any) -> bool:
-    return isinstance(item, dict) and is_sensitive_name(item.get("Key"))
+    # Most services write ``Key``, Direct Connect writes ``key``.
+    return isinstance(item, dict) and (is_sensitive_name(item.get("Key")) or is_sensitive_name(item.get("key")))
 
 
 def _scrub(value: Any) -> Any:

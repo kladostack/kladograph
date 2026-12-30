@@ -25,6 +25,7 @@ from .. import graph_writer
 from ..accounts import AccountListError, load_accounts
 from .fetch import PROVIDER, AccountSession, collect
 from .run import AccountRun, CycleRestarted, RunReport, SessionSource
+from .permissions import OPTIONAL_PARTS
 from .samples import SampleSessions, accounts_file, dump_account, require_sample_files, samples_dir
 from . import sso_cache, sso_login
 from .sessions import DEPLOY_LOCAL, LocalSessions, SessionError, make_sessions
@@ -203,6 +204,19 @@ def _writer(report: RunReport, write):
     return run
 
 
+def _remove_turned_off(settings: Settings) -> None:
+    """Direct Connect turned off leaves nothing of it, whoever owns it."""
+    if settings.collect_direct_connect:
+        return
+    graph_writer.remove_parts(
+        PROVIDER,
+        labels=("DirectConnect", "DirectConnectVif", "DirectConnectGateway"),
+        parts=sorted(OPTIONAL_PARTS),
+        previews=("VpnGateway", "TransitGateway"),
+        containers=("Account",),
+    )
+
+
 def scan_cycle(interval: int | None = None, should_stop: Callable[[], bool] | None = None) -> RunReport:
     """One scan of every account. ``should_stop`` is asked before each account:
     Collect now during a cycle ends it there, and the scheduler starts again."""
@@ -218,12 +232,12 @@ def scan_cycle(interval: int | None = None, should_stop: Callable[[], bool] | No
 
     def handle(session: AccountSession) -> None:
         graph = collect(session, regions)
-        if graph.missing_actions:
-            report.missing_actions[session.account_id] = graph.missing_actions
+        report.note_denied(session.account_id, graph)
         write(graph, session.account_id)
 
     ids = _ids(sessions, report)
     _mark_running(len(ids), notes=report.notes)
+    _writer(report, _remove_turned_off)(settings)
     try:
         with _progress(ids, report):
             AccountRun(sessions, regions, handle, report, should_stop=should_stop).run(ids)
@@ -279,6 +293,8 @@ def feed_cycle(
         write(collect(session, regions), session.account_id, prune=prune)
 
     _mark_running(len(account_ids), long_run=long_run)
+    if prune:
+        _remove_turned_off(settings)
     with _progress(account_ids, report):
         AccountRun(sessions, regions, handle, report).run(account_ids)
     _save(report)

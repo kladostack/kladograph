@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { dxLinkKey, NETWORKS_ID } from "./directConnect.ts";
 import { detailLitWalk, pairKey, type DetailLink, type DetailNode } from "./litEngine.ts";
 import { litWalk } from "./litEngine.ts";
 import {
@@ -297,4 +298,50 @@ test("account view: another account's peer VPC lights only its peerings", () => 
   // An own VPC reaches it as a peer.
   const own = detailLitWalk("vpcA", DetailViewRouteLitRule.vpcCollapsed.click!, nodes, links);
   assert.ok(own.ids.has("xpeer") && own.peers.has("xpeer"));
+});
+
+const dxLinks = [
+  { source: NETWORKS_ID, target: "dx1" },
+  { source: NETWORKS_ID, target: "dx2" },
+  { source: "dx1", target: "gw" },
+  { source: "gw", target: "master" },
+  { source: "dx2", target: "master", carries: ["cgw"] },
+];
+const dxNodes: DetailNode[] = [
+  ...dNodes,
+  { id: "dx1", tier: "DirectConnect" },
+  { id: "dx2", tier: "DirectConnect" },
+  { id: "gw", tier: "DirectConnectGateway" },
+  { id: NETWORKS_ID, tier: "CustomerNetworks" },
+];
+const dxLit = (id: string) => detailLitWalk(id, DetailViewRouteLitRule.leaf.hover!, dxNodes, dLinks, [], undefined, dxLinks);
+
+test("Direct Connect: a DX lights its own path, not the other DX behind the same networks", () => {
+  const lit = dxLit("dx1");
+  for (const id of ["gw", "master", "tgw", NETWORKS_ID]) assert.ok(lit.ids.has(id), id);
+  assert.ok(!lit.ids.has("dx2") && !lit.ids.has("cgw"));
+  assert.ok(lit.pairs.has(dxLinkKey({ source: "gw", target: "master" })));
+});
+
+test("Direct Connect: a customer gateway lights the circuit its VPN runs over, and the reverse", () => {
+  const cgw = dxLit("cgw");
+  assert.ok(cgw.ids.has("dx2") && cgw.ids.has(NETWORKS_ID) && !cgw.ids.has("dx1"));
+  const dx = dxLit("dx2");
+  assert.ok(dx.ids.has("cgw") && dx.pairs.has(pairKey("cgw", "master")));
+});
+
+test("Direct Connect: Customer Networks lights every path, and a subnet goes in by its transit gateway", () => {
+  const all = dxLit(NETWORKS_ID);
+  for (const l of dxLinks) assert.ok(all.pairs.has(dxLinkKey(l)), l.target);
+  assert.ok(dxLit("vpcA").ids.has("gw"));
+});
+
+test("Direct Connect: a path that lights a VPN gateway follows that gateway's circuits too", () => {
+  const nodes: DetailNode[] = [...dxNodes, { id: "vgwDx", tier: "VpnGateway" }, { id: "dx3", tier: "DirectConnect" }];
+  const links = [...dLinks, { a: "vgwDx", b: "master" }];
+  const circuits = [...dxLinks, { source: NETWORKS_ID, target: "dx3" }, { source: "dx3", target: "vgwDx" }];
+  const lit = (id: string) => detailLitWalk(id, DetailViewRouteLitRule.leaf.hover!, nodes, links, [], undefined, circuits);
+  for (const id of ["vpcA", "sub", "master"]) for (const dx of ["dx1", "dx3"]) assert.ok(lit(id).ids.has(dx), `${id} ${dx}`);
+  // The gateway itself keeps to its own.
+  assert.ok(lit("vgwDx").ids.has("dx3") && !lit("vgwDx").ids.has("dx1"));
 });

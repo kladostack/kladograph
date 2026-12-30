@@ -32,6 +32,12 @@ export const CHIP_H = 96;
 // A click never resizes one: its details are in the hover card and the panel.
 export const CGW_BOX_W = 220;
 export const CGW_BOX_H = 44;
+// The DX table's objects on the overview. Customer Networks is one thin
+// upright rectangle in both views.
+export const DXGW_BOX_W = 190;
+export const DX_BOX_W = 170;
+export const NETWORKS_W = 46;
+export const NETWORKS_H = 300;
 // Object names in overview rows, the same size as the card titles.
 export const ROW_FONT = 20;
 // A Shield object: half a row wide, as tall as the tier's account card.
@@ -66,13 +72,22 @@ export const VPC_BOX_PAD = 34;
 export const AZ_BOX_PAD = 24;
 
 
+// Rows that are not CGW_BOX_W wide, by node label.
+const ROW_W: Record<string, number> = {
+  ShieldTier: SHIELD_W,
+  DirectConnectGateway: DXGW_BOX_W,
+  DirectConnect: DX_BOX_W,
+  CustomerNetworks: NETWORKS_W,
+};
+
 export function cgwBoxWidth(ele: { data: (name: string) => unknown }): number {
-  return ele.data("nodeLabel") === "ShieldTier" ? SHIELD_W : CGW_BOX_W;
+  return ROW_W[String(ele.data("nodeLabel"))] ?? CGW_BOX_W;
 }
 
 export function cgwBoxHeight(ele: { data: (name: string) => unknown }): number {
   const fixed = ele.data("boxH");
   if (typeof fixed === "number") return fixed;
+  if (ele.data("nodeLabel") === "CustomerNetworks") return NETWORKS_H;
   return CGW_BOX_H;
 }
 
@@ -142,7 +157,7 @@ export function getStylesheet(p: BoardPalette = LIGHT_BOARD, font: string = BOAR
       // and a height the layout grows when the row is opened.
       selector: ".tray-card",
       style: {
-        width: CGW_BOX_W,
+        width: (ele: { data: (name: string) => unknown }) => cgwBoxWidth(ele),
         height: (ele: { data: (name: string) => unknown }) => cgwBoxHeight(ele),
         shape: "round-rectangle",
         "corner-radius": 8,
@@ -243,6 +258,20 @@ export function getStylesheet(p: BoardPalette = LIGHT_BOARD, font: string = BOAR
         "background-image-opacity": [1, 1],
       } as any,
     })),
+    {
+      // Customer Networks: a thin upright rectangle, its name drawn along it.
+      selector: ".CustomerNetworks.acct-obj",
+      style: {
+        width: NETWORKS_W,
+        height: (ele: { data: (name: string) => unknown }) => cgwBoxHeight(ele),
+        "background-image": "none",
+      },
+    },
+    {
+      // A circuit of an account that is not collected: muted and dashed.
+      selector: ".dx-uncollected",
+      style: { "border-style": "dashed", "border-color": p.muted, "background-image-opacity": 0.5, color: p.muted },
+    },
     {
       // Account view NAT gateway: its name on a core-table plate (drawn by
       // the board layer), with the core-table name style.

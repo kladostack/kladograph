@@ -62,8 +62,10 @@ Gateways are shared into, and the account with no Transit Gateway.
 | File | What it checks |
 |---|---|
 | `test_feed_pipeline.py` | Every account is written and stamped with `provider`, `_owningAccount`, and `_lastRun`. Shared Transit Gateways get one copy per account. A second feed changes nothing. A reset prunes only its own account and keeps the shared regions. An update prunes nothing |
-| `test_section_prune.py` | A denied call keeps the old rows of its own scan section and the links built from it, and the rest is pruned. Any other failure prunes nothing |
+| `test_section_prune.py` | A denied call keeps the old rows of its own scan section and the links built from it, and the rest is pruned. A denied Direct Connect call keeps nothing of its part. Any other failure prunes nothing |
 | `test_security_rules.py` | Network ACLs and security groups go when the setting is turned off and stay after a denied call. `/graph` leaves security groups out and counts them, and `/aws/security-groups` serves one VPC's groups |
+| `test_direct_connect.py` | Turning `COLLECT_DIRECT_CONNECT` off leaves the database as if there never was any Direct Connect, and turning it on again brings all of it back |
+| `test_secret_canaries.py` | Marker secrets in stubbed AWS responses show up nowhere after a scan, a dump, and a feed at DEBUG. It searches the sample files, the whole database, every GET of the API, and the log |
 | `test_api_graph.py` | `/health`, the `/graph` shape with no internal properties or settings nodes, `/expand/{id}`, and `/collector/status` |
 | `test_settings_roundtrip.py` | Filters, IP pools, and reservations through `/settings/`, unique names, the default category that cannot be deleted, and settings that survive a feed |
 

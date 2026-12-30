@@ -752,10 +752,34 @@ select {
   z-index: 0;
 }
 
+/* Traffic on a lit path (movingTraffic.ts): a window on each straight stretch,
+   and the picture that slides through it. */
+.board-traffic {
+  right: auto;
+  bottom: auto;
+  transform-origin: 0 0;
+}
+
+.board-traffic > div {
+  position: absolute;
+  overflow: hidden;
+}
+
+.board-traffic i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
+}
+
 /* Overview row names (rowText in boardLayer.ts): over Cytoscape's surface
    (z-index 1), under the scroll bars and prompts. */
 .board-layer.board-text {
   z-index: 2;
+}
+
+.board-layer[hidden] {
+  display: none;
 }
 
 /* ---- Collapsible side panels ----

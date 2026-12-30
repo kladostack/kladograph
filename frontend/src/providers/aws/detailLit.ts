@@ -6,12 +6,15 @@ import type { Core, NodeSingular } from "cytoscape";
 import { ROUTE_LIT_CLASS, subnetFlowId } from "./accountBoard";
 import type { BoardScene } from "./boardScene";
 import { DETAIL_INGRESS_CLASS } from "./detailIngress";
-import { detailLitWalk, type DetailLink, type DetailLit, type DetailNode } from "./litEngine";
+import { DX_LINK } from "./directConnect";
+import { detailLitWalk, type DxWalkLink, type DetailLink, type DetailLit, type DetailNode } from "./litEngine";
 import { DetailViewRouteLitRule, detailLitState, detailTierOf, type DetailTierId, type LitEvent } from "./litRules";
 
 export interface DetailLitGraph {
   nodes: DetailNode[];
   links: DetailLink[];
+  // Direct Connect, walked one way at a time (litEngine `dxWalk`).
+  dxLinks: DxWalkLink[];
 }
 
 // The walk's graph: the relations the layout routes, the route lits it drew
@@ -29,7 +32,7 @@ export function buildDetailLitGraph(cy: Core, scene: BoardScene): DetailLitGraph
         : detailTierOf(String(n.data("nodeLabel") ?? ""), String(n.data("tgwMode") ?? "")),
   }));
   const links: DetailLink[] = cy
-    .edges(".board-link, .chip-link, .HAS_ROUTE_TABLE, .EGRESS_TO, .INGRESS_TO, .VPC_PEERS_WITH, .ROUTES_TO")
+    .edges(`.board-link[linkKind != "${DX_LINK}"], .chip-link, .HAS_ROUTE_TABLE, .EGRESS_TO, .INGRESS_TO, .VPC_PEERS_WITH, .ROUTES_TO`)
     .map((e) => ({ a: e.source().id(), b: e.target().id() }));
   for (const i of scene.nodes(`.${ROUTE_LIT_CLASS}`)) {
     links.push({ a: String(i.data("a")), b: String(i.data("b")) });
@@ -46,7 +49,12 @@ export function buildDetailLitGraph(cy: Core, scene: BoardScene): DetailLitGraph
       links.push({ a: e.source().id(), b: sub.id() });
     });
   });
-  return { nodes, links };
+  const here = new Set(nodes.map((n) => n.id));
+  const dxLinks: DxWalkLink[] = cy
+    .edges(`.board-link[linkKind = "${DX_LINK}"]`)
+    .map((e) => ({ source: e.source().id(), target: e.target().id(), carries: e.data("carries") as string[] }))
+    .filter((l) => here.has(l.source) && here.has(l.target));
+  return { nodes, links, dxLinks };
 }
 
 // One object's lit path (litRules `DetailViewRouteLitRule`).
@@ -57,7 +65,7 @@ export function detailLitOf(scene: BoardScene, g: DetailLitGraph, node: NodeSing
   const rule = DetailViewRouteLitRule[detailLitState(String(node.data("nodeLabel") ?? ""), expandable, open, peer)][event];
   // No rule: the object alone, no route lits.
   const lit: DetailLit = rule
-    ? detailLitWalk(node.id(), rule, g.nodes, g.links, node.hasClass("Vpc") && open ? node.descendants(".Subnet:visible").map((n) => n.id()) : [])
+    ? detailLitWalk(node.id(), rule, g.nodes, g.links, node.hasClass("Vpc") && open ? node.descendants(".Subnet:visible").map((n) => n.id()) : [], undefined, g.dxLinks)
     : { ids: new Set([node.id()]), pairs: new Set<string>(), peers: new Set<string>() };
   // An object inside an open VPC lights that VPC (its slot) too: containment
   // is not a link, so the walk never reaches it. No route lit for it.
