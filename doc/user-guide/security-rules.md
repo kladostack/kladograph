@@ -23,7 +23,7 @@ that Subnet, and the checklist for its Network ACL. Hover an icon to see its
 name or number. While you hover the Network ACL, every Subnet that uses it is
 marked in green.
 
-![A selected Subnet with its Security Groups and its Network ACL](images/security-objects.png)
+![A selected Subnet with both icons. The pointer is on the Network ACL, so its three Subnets are marked in green](images/security-objects.png)
 
 Click the VPC itself to get the shield for all Security Groups of that VPC. For a
 selected Subnet, the **Resource Detail** window has links to the same two
@@ -35,7 +35,7 @@ Click the checklist. The left side names the Network ACL and lists the Subnets
 that use it. The right side has its rules, **Ingress** for traffic into the Subnet
 and **Egress** for traffic out of it.
 
-![The rules of a Network ACL](images/network-acl.png)
+![The rules of the Network ACL core-prod-app-platform-acl](images/network-acl.png)
 
 AWS reads the rules from the top, and the first match decides. In the picture, **Ingress** rule
 310 denies `TCP 23` from anywhere. Rule 380 allows `TCP 2049` from `10.37.0.0/19`,
@@ -51,7 +51,7 @@ the replies back in.
 Click the shield. The list on the left holds the groups, the most used first. The
 picked group is in the middle.
 
-![A Security Group between its ingress and its egress](images/security-groups.png)
+![The Security Group core-prod-app-platform-gateway between its ingress and its egress](images/security-groups.png)
 
 | Part | What it shows |
 |---|---|
@@ -83,6 +83,11 @@ for it, so the box says that it is blocked.
 **Show resources** lists every resource with the group, by kind and name, such as
 Load Balancers, EC2 instances, and Lambda functions. **Show subnets** lists the
 Subnets they are in. One of the two lists is open at a time.
+
+![The Security Group core-prod-app-shared-services with its list of resources open](images/security-group-resources.png)
+
+In the picture, 46 resources use `core-prod-app-shared-services`. The list starts with
+two DMS interfaces, and the EC2 instances follow.
 
 AWS does not name the resource behind every network interface. A resource that AWS
 does not name is shown by its interface id, such as `eni-0123456789abcdef0`. RDS

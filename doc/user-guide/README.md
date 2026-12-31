@@ -5,7 +5,7 @@ nothing you do in it changes AWS.
 
 ![A tour of the Dynamic map](images/overview-demo.webp)
 
-*To pause or go back, [open it as a video](https://github.com/user-attachments/assets/c75f0900-45d6-4f91-86c3-d096a2ee4611).*
+*To pause or go back, [open it as a video](https://kladograph.kladostack.com/media/global.mp4).*
 
 ## Pages in this guide
 
@@ -68,7 +68,7 @@ main window says so instead.
 
 Pick a view in the left menu under **Layout**. All three show the same data.
 
-![The Layout menu](images/layout-menu.png)
+![The Layout menu, with the Dynamic map picked](images/layout-menu.png)
 
 | View | Shows | Page |
 |---|---|---|

@@ -6,9 +6,9 @@ Subnet by name, id, or address.
 
 ![A tour of the Account tree](images/account-tree-demo.webp)
 
-*To pause or go back, [open it as a video](https://github.com/user-attachments/assets/f2f16f3b-8631-4b71-be94-b695734892ed).*
+*To pause or go back, [open it as a video](https://kladograph.kladostack.com/media/tree.mp4).*
 
-![The Account tree](images/account-tree.png)
+![The Account tree of core-prod, open down to a selected public Subnet](images/account-tree.png)
 
 ## The account wheel
 
